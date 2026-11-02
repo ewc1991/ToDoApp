@@ -4,6 +4,7 @@ import { useDroppable, useDraggable } from '@dnd-kit/core'
 import { HOUR_HEIGHT, LAST_MINUTE, layoutBlocks, timeToMinutes, formatSlot, minutesToTime, blockEndMinutes, isAllDay } from '../../utils/timeUtils.js'
 import SchedulerPopup from '../Popups/SchedulerPopup.jsx'
 import ContextMenu from '../Popups/ContextMenu.jsx'
+import { blockMenuItems } from './blockMenuItems.js'
 import { today as getToday } from '../../utils/dateUtils.js'
 import { shouldIgnoreHotkey } from '../../utils/hotkeys.js'
 import { isHighPriority } from '../../utils/taskUtils.js'
@@ -174,6 +175,7 @@ export default function TimeBlocksSection({ date }) {
   const [menu, setMenu] = useState(null) // { id, x, y } of an open right-click menu
   const openMenu = (e, id) => { e.preventDefault(); setMenu({ id, x: e.clientX, y: e.clientY }) }
   const closeMenu = useCallback(() => setMenu(null), [])
+  const menuBlock = menu && state.scheduledBlocks.find(b => b.id === menu.id)
   const [showWholeDay, setShowWholeDay] = useState(false)
   const scrollRef = useRef(null)
 
@@ -331,12 +333,11 @@ export default function TimeBlocksSection({ date }) {
         </div>
       </div>
 
-      {menu && (
+      {menuBlock && (
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          label="Delete time block"
-          onSelect={() => dispatch({ type: 'DELETE_SCHEDULED_BLOCK', id: menu.id })}
+          items={blockMenuItems(menuBlock, dispatch, 'Delete time block')}
           onClose={closeMenu}
         />
       )}

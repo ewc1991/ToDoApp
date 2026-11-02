@@ -189,8 +189,7 @@ export default function NotesPage() {
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          label="Delete note"
-          onSelect={() => dispatch({ type: 'DELETE_NOTE', id: menu.id })}
+          items={[{ label: 'Delete note', danger: true, onSelect: () => dispatch({ type: 'DELETE_NOTE', id: menu.id }) }]}
           onClose={closeMenu}
         />
       )}

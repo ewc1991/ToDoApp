@@ -10,6 +10,7 @@ import { ScheduledBlock } from './TimeBlocksSection.jsx'
 import PlannerViewToggle from './PlannerViewToggle.jsx'
 import SchedulerPopup from '../Popups/SchedulerPopup.jsx'
 import ContextMenu from '../Popups/ContextMenu.jsx'
+import { blockMenuItems } from './blockMenuItems.js'
 
 const ALL_SLOTS     = Array.from({ length: 48 }, (_, i) => i * 30)
 const DEFAULT_START =  7 * 60  // 7 AM
@@ -42,6 +43,7 @@ export default function WeekPlanner({ date }) {
   const [menu, setMenu] = useState(null) // { id, label, x, y } of an open right-click menu
   const openMenu = (e, id, label) => { e.preventDefault(); setMenu({ id, label, x: e.clientX, y: e.clientY }) }
   const closeMenu = useCallback(() => setMenu(null), [])
+  const menuBlock = menu && state.scheduledBlocks.find(b => b.id === menu.id)
   const [showWholeDay, setShowWholeDay] = useState(false)
   const scrollRef  = useRef(null)
   const columnsRef = useRef(null)
@@ -285,12 +287,11 @@ export default function WeekPlanner({ date }) {
         </div>
       </DndContext>
 
-      {menu && (
+      {menuBlock && (
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          label={menu.label}
-          onSelect={() => dispatch({ type: 'DELETE_SCHEDULED_BLOCK', id: menu.id })}
+          items={blockMenuItems(menuBlock, dispatch, menu.label)}
           onClose={closeMenu}
         />
       )}

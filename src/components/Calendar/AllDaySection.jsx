@@ -5,6 +5,7 @@ import { isAllDay } from '../../utils/timeUtils.js'
 import { isHighPriority } from '../../utils/taskUtils.js'
 import SchedulerPopup from '../Popups/SchedulerPopup.jsx'
 import ContextMenu from '../Popups/ContextMenu.jsx'
+import { blockMenuItems } from './blockMenuItems.js'
 
 function CheckIcon() {
   return (
@@ -23,6 +24,7 @@ export default function AllDaySection({ date, activeId }) {
   const [adding, setAdding] = useState(false)
   const [menu, setMenu] = useState(null) // { id, x, y } of an open right-click menu
   const closeMenu = useCallback(() => setMenu(null), [])
+  const menuBlock = menu && state.scheduledBlocks.find(b => b.id === menu.id)
 
   const items = useMemo(
     () => state.scheduledBlocks
@@ -94,12 +96,11 @@ export default function AllDaySection({ date, activeId }) {
         )}
       </div>
 
-      {menu && (
+      {menuBlock && (
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          label="Delete all-day item"
-          onSelect={() => dispatch({ type: 'DELETE_SCHEDULED_BLOCK', id: menu.id })}
+          items={blockMenuItems(menuBlock, dispatch, 'Delete all-day item')}
           onClose={closeMenu}
         />
       )}
