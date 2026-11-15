@@ -38,12 +38,11 @@ export default function SchedulerPopup({ date, blockId, prefill, onClose }) {
     titleRef.current?.focus()
   }
 
-  // Auto-adjust end time when start changes
+  // Every start change resets the end to 30 minutes later; the end can still
+  // be changed afterwards.
   const handleStartChange = (val) => {
     setStartTime(val)
-    const startMin = timeToMinutes(val)
-    const endMin = timeToMinutes(endTime)
-    if (endMin <= startMin) setEndTime(endAfter(val))
+    setEndTime(val ? endAfter(val, 30) : '')
   }
 
   const handleSave = () => {

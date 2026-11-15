@@ -77,12 +77,11 @@ export default function NoteModal({ noteId, onClose }) {
     }
   }
 
-  // End follows start the way the scheduler does, so picking a start alone is
-  // enough to get a valid block.
+  // Every start change resets the end to 30 minutes later, so picking a start
+  // alone gives a valid block. The end can still be changed afterwards.
   const handleStartChange = (val) => {
     setStartTime(val)
-    if (!val) return setEndTime('')
-    if (!endTime || timeToMinutes(endTime) <= timeToMinutes(val)) setEndTime(endAfter(val))
+    setEndTime(val ? endAfter(val, 30) : '')
   }
 
   const useATime = () => { setAllDay(false); handleStartChange(getNearestHalfHour()) }
