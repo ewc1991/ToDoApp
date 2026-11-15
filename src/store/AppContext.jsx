@@ -6,9 +6,9 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from './AuthContext';
-import { today, formatDate } from '../utils/dateUtils';
+import { today, formatDate, addDays } from '../utils/dateUtils';
 import { templatesNeedingInstance } from '../utils/recurringUtils';
-import { reorderPlan, duplicateRecurringIds } from '../utils/taskUtils';
+import { reorderPlan, duplicateRecurringIds, blocksToCarry } from '../utils/taskUtils';
 
 const genId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 const ts = () => new Date().toISOString();
@@ -274,11 +274,16 @@ function reducer(state, action) {
     case 'DAY_TRANSITION': {
       const rolled = new Set(action.rolledIds);
       const pruned = new Set(action.prunedIds);
+      const carried = new Set(action.carriedBlockIds);
       return {
         ...state,
         tasks: state.tasks
           .filter(t => !pruned.has(t.id))
           .map(t => rolled.has(t.id) ? { ...t, assignedDate: action.toDate, updatedAt: ts() } : t),
+        scheduledBlocks: carried.size
+          ? state.scheduledBlocks.map(b => carried.has(b.id) ? { ...b, date: action.toDate, updatedAt: ts() } : b)
+          : state.scheduledBlocks,
+        lastBlockCarryDate: action.toDate,
       };
     }
 
@@ -583,11 +588,16 @@ export function AppProvider({ children }) {
     return enriched;
   }, [uid]);
 
-  // Roll incomplete dated tasks forward to today, and prune stale non-rolling
+  // Roll incomplete dated tasks forward to today, carry unfinished time blocks
+  // and all-day items into the same slot today, and prune stale non-rolling
   // recurring instances. Safe to call repeatedly — it no-ops when there's nothing to do.
-  const runDayTransition = useCallback((tasks, templates, blocks = []) => {
+  // `lastBlockCarryDate` comes from settings: the last day blocks were carried.
+  const runDayTransition = useCallback((tasks, templates, blocks = [], lastBlockCarryDate = null) => {
     if (!uid) return;
     const todayStr = today();
+    const carryFrom = lastBlockCarryDate || addDays(todayStr, -1);
+    const toCarry = blocksToCarry(blocks, todayStr, carryFrom);
+    const needsCarryStamp = lastBlockCarryDate !== todayStr;
     const templateMap = Object.fromEntries(templates.map(t => [t.id, t]));
     const cutoff = dateDaysAgo(STALE_RECURRING_DAYS);
 
@@ -608,7 +618,8 @@ export function AppProvider({ children }) {
     const linkedTaskIds = new Set(blocks.filter(b => b.todoTaskId).map(b => b.todoTaskId));
     const duplicateIds = duplicateRecurringIds(tasks, linkedTaskIds);
 
-    if (toRoll.length === 0 && toPrune.length === 0 && duplicateIds.length === 0) return;
+    if (toRoll.length === 0 && toPrune.length === 0 && duplicateIds.length === 0
+      && toCarry.length === 0 && !needsCarryStamp) return;
 
     const nowTs = ts();
     const batch = writeBatch(db);
@@ -617,12 +628,22 @@ export function AppProvider({ children }) {
     );
     toPrune.forEach(t => batch.delete(doc(db, 'users', uid, 'tasks', t.id)));
     duplicateIds.forEach(id => batch.delete(doc(db, 'users', uid, 'tasks', id)));
+    // Moved rather than copied: a copy would leave two blocks linked to the
+    // same task, and ticking one would not tick the other. Start/end times are
+    // left as they were, so each lands in the same slot today.
+    toCarry.forEach(b =>
+      batch.update(doc(db, 'users', uid, 'scheduledBlocks', b.id), { date: todayStr, updatedAt: nowTs })
+    );
+    // Stamped in the same batch as the moves, so a failed commit retries the
+    // whole window next time instead of skipping it.
+    batch.set(doc(db, 'users', uid, 'settings', 'data'), { lastBlockCarryDate: todayStr }, { merge: true });
     batch.commit().catch(handleErrRef.current);
 
     baseDispatch({
       type: 'DAY_TRANSITION',
       rolledIds: toRoll.map(t => t.id),
       prunedIds: [...toPrune.map(t => t.id), ...duplicateIds],
+      carriedBlockIds: toCarry.map(b => b.id),
       toDate: todayStr,
     });
   }, [uid]);
@@ -678,11 +699,12 @@ export function AppProvider({ children }) {
       let cachedTasks = [];
       let cachedTemplates = [];
       let cachedBlocks = [];
+      let cachedSettings = {};
 
       const tryRollover = () => {
         if (!settingsFirstFired || !tasksFirstFired || !templatesFirstFired || !blocksFirstFired) return;
         lastTransitionDateRef.current = today();
-        runDayTransition(cachedTasks, cachedTemplates, cachedBlocks);
+        runDayTransition(cachedTasks, cachedTemplates, cachedBlocks, cachedSettings.lastBlockCarryDate);
       };
 
       // A read failure (expired token, revoked permission, quota) otherwise surfaces as an
@@ -722,7 +744,8 @@ export function AppProvider({ children }) {
           if (cancelled) return;
           const isFirst = !settingsFirstFired;
           if (snap.exists()) {
-            baseDispatch({ type: 'SET_SETTINGS', settings: snap.data(), hydrate: isFirst });
+            cachedSettings = snap.data();
+            baseDispatch({ type: 'SET_SETTINGS', settings: cachedSettings, hydrate: isFirst });
           }
           settingsReadyRef.current = true;
           if (isFirst) {
@@ -753,7 +776,8 @@ export function AppProvider({ children }) {
       const todayStr = today();
       lastTransitionDateRef.current = todayStr;
       baseDispatch({ type: 'NEW_DAY' });
-      runDayTransition(cachedTasksRef.current, cachedTemplatesRef.current, cachedBlocksRef.current);
+      runDayTransition(cachedTasksRef.current, cachedTemplatesRef.current, cachedBlocksRef.current,
+        stateRef.current.lastBlockCarryDate);
       dispatch({ type: 'GENERATE_RECURRING_FOR_DATE', dateStr: todayStr });
     };
 

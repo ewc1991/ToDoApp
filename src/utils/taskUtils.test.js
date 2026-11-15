@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { reorderPlan, duplicateRecurringIds, byPriority, isHighPriority, groupUnscheduled, sortableOrder } from './taskUtils.js'
+import { reorderPlan, duplicateRecurringIds, byPriority, isHighPriority, groupUnscheduled, sortableOrder, blocksToCarry } from './taskUtils.js'
 
 const tasks = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }]
 
@@ -167,5 +167,37 @@ describe('sortableOrder', () => {
   it('leaves completed tasks out entirely — they are not draggable', () => {
     const tasks = [{ id: 'a', completed: true }, { id: 'b' }]
     expect(sortableOrder(groupUnscheduled(tasks)).map(x => x.id)).toEqual(['b'])
+  })
+})
+
+describe('blocksToCarry', () => {
+  const blocks = [
+    { id: 'old', date: '2026-11-10', completed: false },
+    { id: 'gap', date: '2026-11-12', completed: false },
+    { id: 'yday', date: '2026-11-13', completed: false, startTime: '09:00', endTime: '10:00' },
+    { id: 'done', date: '2026-11-13', completed: true },
+    { id: 'allday', date: '2026-11-13', completed: false, allDay: true },
+    { id: 'today', date: '2026-11-14', completed: false },
+    { id: 'future', date: '2026-11-15', completed: false },
+  ]
+  const ids = (list) => list.map(b => b.id)
+
+  it('carries unfinished blocks from the window, timed and all-day alike', () => {
+    expect(ids(blocksToCarry(blocks, '2026-11-14', '2026-11-13'))).toEqual(['yday', 'allday'])
+  })
+
+  it('reaches back over days the app was not opened', () => {
+    expect(ids(blocksToCarry(blocks, '2026-11-14', '2026-11-12'))).toEqual(['gap', 'yday', 'allday'])
+  })
+
+  it('leaves completed, today and future blocks alone', () => {
+    const carried = ids(blocksToCarry(blocks, '2026-11-14', '2026-11-01'))
+    expect(carried).not.toContain('done')
+    expect(carried).not.toContain('today')
+    expect(carried).not.toContain('future')
+  })
+
+  it('carries nothing once the window has already been run today', () => {
+    expect(blocksToCarry(blocks, '2026-11-14', '2026-11-14')).toEqual([])
   })
 })

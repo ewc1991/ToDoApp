@@ -87,3 +87,11 @@ export const dueTodayTasks = (tasks, scheduledBlocks, dateStr) => {
     t.assignedDate === dateStr && !t.completed && !t.recurringTemplateId && !scheduledTaskIds.has(t.id)
   );
 };
+
+// Unfinished time blocks and all-day items to carry forward to today, keeping
+// their time slot. `fromDate` is the last day a carry ran: anything left
+// undone from then up to yesterday comes along, so days the app was never
+// opened are not skipped. With no record yet it is just yesterday, so the
+// first run does not drag in every block ever left unticked.
+export const blocksToCarry = (blocks = [], todayStr, fromDate) =>
+  blocks.filter(b => !b.completed && b.date && b.date >= fromDate && b.date < todayStr);
