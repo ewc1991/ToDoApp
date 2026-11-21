@@ -5,6 +5,7 @@ import { useApp } from '../../store/AppContext.jsx'
 import { noteToTask } from '../../utils/noteUtils.js'
 import { endAfter, getNearestHalfHour, timeToMinutes } from '../../utils/timeUtils.js'
 import { useSpeechInput, appendTranscript } from '../../utils/useSpeechInput.js'
+import { folderOptions } from '../../utils/projectUtils.js'
 import MicIcon from '../MicIcon.jsx'
 
 export default function NoteModal({ noteId, onClose }) {
@@ -24,6 +25,9 @@ export default function NoteModal({ noteId, onClose }) {
   const [allDay, setAllDay] = useState(false)
   const bodyRef = useRef(null)
   const [confirming, setConfirming] = useState(false)
+  // '' is the Notes tab; otherwise a project folder id.
+  const [folder, setFolder] = useState(() =>
+    note?.projectId && state.projects.some(p => p.id === note.projectId) ? note.projectId : '')
 
   const { recording, toggle: toggleRecording, error: speechError } = useSpeechInput(
     text => setDraft(prev => appendTranscript(prev, text))
@@ -72,7 +76,7 @@ export default function NoteModal({ noteId, onClose }) {
       else if (scheduled) convertToTask(date, { startTime, endTime })
       else convertToTask(date)
     } else {
-      dispatch({ type: 'UPDATE_NOTE', id: note.id, updates: { body } })
+      dispatch({ type: 'UPDATE_NOTE', id: note.id, updates: { body, projectId: folder || null } })
       onClose()
     }
   }
@@ -150,6 +154,22 @@ export default function NoteModal({ noteId, onClose }) {
           placeholder="Note…"
         />
       </div>
+      {state.projects.length > 0 && (
+        <div className="form-group">
+          <label className="form-label" htmlFor="note-folder">Folder</label>
+          <select
+            id="note-folder"
+            className="form-input"
+            value={folder}
+            onChange={e => setFolder(e.target.value)}
+          >
+            <option value="">Notes (no folder)</option>
+            {folderOptions(state.projects).map(o => (
+              <option key={o.id} value={o.id}>{'   '.repeat(o.depth)}{o.name}</option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="form-group">
         <label className="form-label">Priority</label>
         <div className="priority-toggle">

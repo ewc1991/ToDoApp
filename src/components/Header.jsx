@@ -11,6 +11,7 @@ const TABS = [
   { id: 'todo', label: 'To Do' },
   { id: 'recurring', label: 'Recurring' },
   { id: 'notes', label: 'Notes' },
+  { id: 'projects', label: 'Projects' },
 ]
 
 function useNow() {

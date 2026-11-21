@@ -10,6 +10,8 @@ import CalendarPage from './components/Calendar/CalendarPage.jsx'
 import ToDoPage from './components/ToDo/ToDoPage.jsx'
 import RecurringPage from './components/Recurring/RecurringPage.jsx'
 import NotesPage from './components/Notes/NotesPage.jsx'
+import ProjectsPage from './components/Projects/ProjectsPage.jsx'
+import { FolderIcon } from './components/Projects/FolderList.jsx'
 import LoginPage from './components/Auth/LoginPage.jsx'
 
 const CalIcon = () => (
@@ -47,6 +49,7 @@ const MOBILE_TABS = [
   { id: 'todo', label: 'To Do', Icon: TodoIcon },
   { id: 'recurring', label: 'Recurring', Icon: RecurIcon },
   { id: 'notes', label: 'Notes', Icon: NoteIcon },
+  { id: 'projects', label: 'Projects', Icon: FolderIcon },
 ]
 
 export default function App() {
@@ -86,6 +89,7 @@ export default function App() {
         {state.currentPage === 'todo' && <ToDoPage />}
         {state.currentPage === 'recurring' && <RecurringPage />}
         {state.currentPage === 'notes' && <NotesPage />}
+        {state.currentPage === 'projects' && <ProjectsPage />}
       </main>
       {networkError && <div className="network-error-toast">{networkError}</div>}
       <nav className="mobile-tabbar">

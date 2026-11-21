@@ -9,6 +9,7 @@ import { useAuth } from './AuthContext';
 import { today, formatDate, addDays } from '../utils/dateUtils';
 import { templatesNeedingInstance } from '../utils/recurringUtils';
 import { reorderPlan, duplicateRecurringIds, blocksToCarry } from '../utils/taskUtils';
+import { descendantIds, nextFolderIndex } from '../utils/projectUtils';
 
 const genId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 const ts = () => new Date().toISOString();
@@ -44,6 +45,10 @@ const makeInitialState = () => {
   scheduledBlocks: [],
   recurringTemplates: [],
   notes: [],
+  // Folders for notes (the Projects tab). Each: { id, name, parentId, sortIndex }.
+  projects: [],
+  // The folder open on the Projects tab; null is the top level. Client-only.
+  currentProjectId: null,
   recurringTemplatesLoaded: false,
   generatedDates: [],
   currentPage: 'calendar',
@@ -113,6 +118,44 @@ function reducer(state, action) {
 
     case 'DELETE_NOTE':
       return { ...state, notes: state.notes.filter(n => n.id !== action.id) };
+
+    // ── Projects (note folders) ─────────────────────────────
+    case 'SET_PROJECTS':
+      return { ...state, projects: action.projects };
+
+    case 'ADD_PROJECT':
+      return { ...state, projects: [...state.projects, action.project] };
+
+    case 'UPDATE_PROJECT':
+      return {
+        ...state,
+        projects: state.projects.map(p => p.id === action.id ? { ...p, ...action.updates } : p),
+      };
+
+    case 'DELETE_PROJECT': {
+      const gone = new Set(action.removedIds);
+      const deleted = state.projects.find(p => p.id === action.id);
+      return {
+        ...state,
+        projects: state.projects.filter(p => !gone.has(p.id)),
+        // Notes inside go back to the Notes tab rather than being lost.
+        notes: state.notes.map(n => gone.has(n.projectId) ? { ...n, projectId: null } : n),
+        currentProjectId: gone.has(state.currentProjectId)
+          ? (deleted?.parentId ?? null)
+          : state.currentProjectId,
+      };
+    }
+
+    case 'REORDER_PROJECTS': {
+      const order = new Map(action.orderedIds.map((id, i) => [id, i]));
+      return {
+        ...state,
+        projects: state.projects.map(p => order.has(p.id) ? { ...p, sortIndex: order.get(p.id) } : p),
+      };
+    }
+
+    case 'OPEN_PROJECT':
+      return { ...state, currentProjectId: action.id ?? null, currentPage: 'projects' };
 
     case 'SET_SETTINGS':
       return applySettings(state, action.settings, action.hydrate);
@@ -520,6 +563,7 @@ export function AppProvider({ children }) {
       case 'ADD_NOTE': {
         const note = {
           id: genId(), body: action.body || '',
+          projectId: action.projectId || null,
           createdAt: ts(), updatedAt: ts(),
         };
         enriched = { ...action, note };
@@ -547,6 +591,65 @@ export function AppProvider({ children }) {
 
       case 'DELETE_NOTE': {
         if (uid) deleteDoc(doc(db, 'users', uid, 'notes', action.id)).catch(handleErrRef.current);
+        break;
+      }
+
+      case 'ADD_PROJECT': {
+        const parentId = action.parentId || null;
+        const project = {
+          id: genId(), name: action.name.trim(), parentId,
+          sortIndex: nextFolderIndex(s.projects, parentId),
+          createdAt: ts(), updatedAt: ts(),
+        };
+        enriched = { ...action, project };
+        if (uid) setDoc(doc(db, 'users', uid, 'projects', project.id), project).catch(handleErrRef.current);
+        break;
+      }
+
+      case 'UPDATE_PROJECT': {
+        const current = s.projects.find(p => p.id === action.id);
+        if (!current) return action;
+        const updates = { ...action.updates, updatedAt: ts() };
+        // Moving into another folder puts it at the end of its new siblings.
+        if ('parentId' in updates && (updates.parentId || null) !== (current.parentId || null)) {
+          updates.parentId = updates.parentId || null;
+          updates.sortIndex = nextFolderIndex(s.projects, updates.parentId);
+        }
+        enriched = { ...action, updates };
+        if (uid) updateDoc(doc(db, 'users', uid, 'projects', action.id), updates).catch(handleErrRef.current);
+        break;
+      }
+
+      case 'DELETE_PROJECT': {
+        // Takes its subfolders with it; their notes move back to the Notes tab.
+        const removedIds = [...descendantIds(s.projects, action.id)];
+        enriched = { ...action, removedIds };
+        if (uid) {
+          const gone = new Set(removedIds);
+          const nowTs = ts();
+          const batch = writeBatch(db);
+          removedIds.forEach(id => batch.delete(doc(db, 'users', uid, 'projects', id)));
+          s.notes
+            .filter(n => gone.has(n.projectId))
+            .forEach(n => batch.update(doc(db, 'users', uid, 'notes', n.id), { projectId: null, updatedAt: nowTs }));
+          batch.commit().catch(handleErrRef.current);
+        }
+        break;
+      }
+
+      case 'REORDER_PROJECTS': {
+        if (uid) {
+          const byId = new Map(s.projects.map(p => [p.id, p]));
+          const moved = action.orderedIds
+            .map((id, sortIndex) => ({ id, sortIndex }))
+            .filter(({ id, sortIndex }) => byId.has(id) && byId.get(id).sortIndex !== sortIndex);
+          if (moved.length) {
+            const batch = writeBatch(db);
+            moved.forEach(({ id, sortIndex }) =>
+              batch.update(doc(db, 'users', uid, 'projects', id), { sortIndex }));
+            batch.commit().catch(handleErrRef.current);
+          }
+        }
         break;
       }
 
@@ -739,6 +842,10 @@ export function AppProvider({ children }) {
         onSnapshot(collection(db, 'users', uid, 'notes'), snap => {
           if (!cancelled)
             baseDispatch({ type: 'SET_NOTES', notes: snap.docs.map(d => d.data()) });
+        }, onReadError),
+        onSnapshot(collection(db, 'users', uid, 'projects'), snap => {
+          if (!cancelled)
+            baseDispatch({ type: 'SET_PROJECTS', projects: snap.docs.map(d => d.data()) });
         }, onReadError),
         onSnapshot(doc(db, 'users', uid, 'settings', 'data'), snap => {
           if (cancelled) return;
