@@ -1427,6 +1427,14 @@ input[type="time"]::-webkit-inner-spin-button { display: none; }
   .sched-block:hover { transform: translateX(2px); }
 }
 
+/* iOS zooms the page in whenever a field under 16px gets focus (tapping the
+   mic focuses the note box, for one), and the zoomed page then pans sideways.
+   16px on touch screens is the size that stops it; !important because the
+   per-field rules are all more specific than these element selectors. */
+@media (pointer: coarse) {
+  input, textarea, select { font-size: 16px !important; }
+}
+
 /* ── Network error toast ────────────────────────────────── */
 .network-error-toast {
   position: fixed;
