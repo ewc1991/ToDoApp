@@ -5,6 +5,9 @@ import './App.css'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import { AuthProvider } from './store/AuthContext.jsx'
 import { AppProvider } from './store/AppContext.jsx'
+import { registerUpdates } from './pwa.js'
+
+registerUpdates()
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
