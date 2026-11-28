@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useReducer, useEffect, useCallback, useRef, useState } from 'react';
 import {
   doc, collection,
-  setDoc, updateDoc, deleteDoc, writeBatch, arrayUnion, getDoc,
+  setDoc, updateDoc, deleteDoc, writeBatch, arrayUnion, getDoc, getDocs,
   onSnapshot,
 } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -10,6 +10,7 @@ import { today, formatDate, addDays } from '../utils/dateUtils';
 import { templatesNeedingInstance } from '../utils/recurringUtils';
 import { reorderPlan, duplicateRecurringIds, blocksToCarry } from '../utils/taskUtils';
 import { descendantIds, nextFolderIndex } from '../utils/projectUtils';
+import { toTitleCase, titleCaseNote, TITLE_CASE_VERSION } from '../utils/titleCase';
 
 const genId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 const ts = () => new Date().toISOString();
@@ -29,6 +30,48 @@ const dateDaysAgo = (n) => {
   d.setDate(d.getDate() - n);
   return formatDate(d);
 };
+
+// Edits get the same Title Case as new items, but only when the edit touches
+// that field — completing or moving an item leaves its text alone.
+const withTitleCase = (updates, field, fn) => ({
+  ...updates,
+  ...(typeof updates[field] === 'string' ? { [field]: fn(updates[field]) } : {}),
+  updatedAt: ts(),
+});
+
+// One-time pass that brings everything saved before Title Case existed into
+// line. Stamped in settings so it runs once per account, from whichever device
+// opens first; running twice would be harmless anyway, since Title Case of
+// Title Case is unchanged. updatedAt is left alone: this is not an edit.
+const SAVED_TITLE_FIELDS = [
+  ['tasks', 'title', toTitleCase],
+  ['scheduledBlocks', 'title', toTitleCase],
+  ['recurringTemplates', 'title', toTitleCase],
+  ['projects', 'name', toTitleCase],
+  ['notes', 'body', titleCaseNote],
+];
+const BATCH_LIMIT = 450; // Firestore allows 500 writes per batch
+
+async function convertSavedTitles(uid) {
+  const writes = [];
+  for (const [coll, field, fn] of SAVED_TITLE_FIELDS) {
+    const snap = await getDocs(collection(db, 'users', uid, coll));
+    snap.docs.forEach(d => {
+      const value = d.data()[field];
+      if (typeof value !== 'string') return;
+      const next = fn(value);
+      if (next !== value) writes.push([doc(db, 'users', uid, coll, d.id), { [field]: next }]);
+    });
+  }
+  for (let i = 0; i < writes.length; i += BATCH_LIMIT) {
+    const batch = writeBatch(db);
+    writes.slice(i, i + BATCH_LIMIT).forEach(([ref, data]) => batch.update(ref, data));
+    await batch.commit();
+  }
+  // Stamped last, so a pass cut short by a closed tab simply runs again.
+  await setDoc(doc(db, 'users', uid, 'settings', 'data'),
+    { titleCaseVersion: TITLE_CASE_VERSION }, { merge: true });
+}
 
 // Next sortIndex that can't collide with an existing one.
 // (tasks.length collides as soon as anything has been deleted.)
@@ -375,7 +418,7 @@ export function AppProvider({ children }) {
 
       case 'ADD_TASK': {
         const task = {
-          id: genId(), title: action.title, notes: action.notes || '',
+          id: genId(), title: toTitleCase(action.title), notes: action.notes || '',
           completed: false, assignedDate: action.assignedDate || null,
           recurringTemplateId: action.recurringTemplateId || null,
           priority: action.priority || null,
@@ -388,7 +431,7 @@ export function AppProvider({ children }) {
       }
 
       case 'UPDATE_TASK': {
-        const updates = { ...action.updates, updatedAt: ts() };
+        const updates = withTitleCase(action.updates, 'title', toTitleCase);
         enriched = { ...action, updates };
         if (uid) updateDoc(doc(db, 'users', uid, 'tasks', action.id), updates).catch(handleErrRef.current);
         break;
@@ -449,7 +492,7 @@ export function AppProvider({ children }) {
         // undefined, and a stray clock value would put it back on the grid.
         const allDay = Boolean(action.allDay);
         const block = {
-          id: genId(), title: action.title, notes: action.notes || '',
+          id: genId(), title: toTitleCase(action.title), notes: action.notes || '',
           completed: false, date: action.date, allDay,
           startTime: allDay ? null : action.startTime,
           endTime: allDay ? null : action.endTime,
@@ -462,7 +505,7 @@ export function AppProvider({ children }) {
       }
 
       case 'UPDATE_SCHEDULED_BLOCK': {
-        const updates = { ...action.updates, updatedAt: ts() };
+        const updates = withTitleCase(action.updates, 'title', toTitleCase);
         enriched = { ...action, updates };
         if (uid) updateDoc(doc(db, 'users', uid, 'scheduledBlocks', action.id), updates).catch(handleErrRef.current);
         break;
@@ -495,7 +538,7 @@ export function AppProvider({ children }) {
 
       case 'ADD_RECURRING_TEMPLATE': {
         const template = {
-          id: genId(), title: action.title, notes: action.notes || '',
+          id: genId(), title: toTitleCase(action.title), notes: action.notes || '',
           recurrenceType: action.recurrenceType,
           dayOfWeek:             action.dayOfWeek             ?? null,
           dayOfMonth:            action.dayOfMonth            ?? null,
@@ -528,7 +571,7 @@ export function AppProvider({ children }) {
       }
 
       case 'UPDATE_RECURRING_TEMPLATE': {
-        const updates = { ...action.updates, updatedAt: ts() };
+        const updates = withTitleCase(action.updates, 'title', toTitleCase);
         enriched = { ...action, updates };
         if (uid) updateDoc(doc(db, 'users', uid, 'recurringTemplates', action.id), updates).catch(handleErrRef.current);
         // Every date already visited was stamped as generated, and that stamp is
@@ -562,7 +605,7 @@ export function AppProvider({ children }) {
 
       case 'ADD_NOTE': {
         const note = {
-          id: genId(), body: action.body || '',
+          id: genId(), body: titleCaseNote(action.body || ''),
           projectId: action.projectId || null,
           createdAt: ts(), updatedAt: ts(),
         };
@@ -572,7 +615,7 @@ export function AppProvider({ children }) {
       }
 
       case 'UPDATE_NOTE': {
-        const updates = { ...action.updates, updatedAt: ts() };
+        const updates = withTitleCase(action.updates, 'body', titleCaseNote);
         enriched = { ...action, updates };
         if (uid) updateDoc(doc(db, 'users', uid, 'notes', action.id), updates).catch(handleErrRef.current);
         break;
@@ -597,7 +640,7 @@ export function AppProvider({ children }) {
       case 'ADD_PROJECT': {
         const parentId = action.parentId || null;
         const project = {
-          id: genId(), name: action.name.trim(), parentId,
+          id: genId(), name: toTitleCase(action.name.trim()), parentId,
           sortIndex: nextFolderIndex(s.projects, parentId),
           createdAt: ts(), updatedAt: ts(),
         };
@@ -609,7 +652,7 @@ export function AppProvider({ children }) {
       case 'UPDATE_PROJECT': {
         const current = s.projects.find(p => p.id === action.id);
         if (!current) return action;
-        const updates = { ...action.updates, updatedAt: ts() };
+        const updates = withTitleCase(action.updates, 'name', toTitleCase);
         // Moving into another folder puts it at the end of its new siblings.
         if ('parentId' in updates && (updates.parentId || null) !== (current.parentId || null)) {
           updates.parentId = updates.parentId || null;
@@ -858,6 +901,9 @@ export function AppProvider({ children }) {
           if (isFirst) {
             settingsFirstFired = true;
             tryRollover();
+            if ((cachedSettings.titleCaseVersion ?? 0) < TITLE_CASE_VERSION) {
+              convertSavedTitles(uid).catch(onReadError);
+            }
           }
         }, onReadError),
       ];

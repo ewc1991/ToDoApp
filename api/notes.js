@@ -12,6 +12,7 @@
 //   NOTES_WEBHOOK_SECRET      shared secret callers send as a bearer token
 //   NOTES_USER_UID            the Firebase uid notes land under
 import { db, secretMatches } from './_firebase.js';
+import { titleCaseNote } from '../src/utils/titleCase.js';
 
 const MAX_BODY = 10_000;
 const TOO_BIG = Symbol('too-big');
@@ -212,7 +213,8 @@ export default async function handler(req, res) {
   // ISO strings, not Firestore Timestamps — the client sorts and formats these
   // with `new Date(note.createdAt)`.
   // `unread` drives the Notes tab / app-icon badge until the notes are viewed.
-  const note = { id: genId(), body, createdAt: ts(), updatedAt: ts(), unread: true };
+  // Title Case on the first line, the same as a note typed in the app.
+  const note = { id: genId(), body: titleCaseNote(body), createdAt: ts(), updatedAt: ts(), unread: true };
 
   try {
     await db().collection('users').doc(uid).collection('notes').doc(note.id).set(note);
