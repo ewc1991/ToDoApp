@@ -226,6 +226,31 @@ export async function addNote(user, { body }) {
   return { id: note.id, body: note.body };
 }
 
+// Deletes hand back everything that was removed: the app has no undo, so this
+// is what lets Claude put something back if it was the wrong one.
+export async function deleteTask(user, { task_id }) {
+  const task = await mustGet(user, 'tasks', task_id, 'task');
+  const linked = await user.collection('scheduledBlocks').where('todoTaskId', '==', task_id).get();
+  const batch = user.firestore.batch();
+  batch.delete(user.collection('tasks').doc(task_id));
+  linked.docs.forEach(d => batch.delete(d.ref));
+  await batch.commit();
+  return { deleted_task: taskView(task), deleted_blocks: docsOf(linked).map(blockView) };
+}
+
+// Leaves the task it came from in place, as deleting a block in the app does.
+export async function deleteBlock(user, { block_id }) {
+  const block = await mustGet(user, 'scheduledBlocks', block_id, 'block');
+  await user.collection('scheduledBlocks').doc(block_id).delete();
+  return { deleted_block: blockView(block) };
+}
+
+export async function deleteNote(user, { note_id }) {
+  const note = await mustGet(user, 'notes', note_id, 'note');
+  await user.collection('notes').doc(note_id).delete();
+  return { deleted_note: { id: note.id, body: note.body } };
+}
+
 const NOTE_PREVIEW = 2000;
 
 export async function searchNotes(user, { query, limit = 20 } = {}) {

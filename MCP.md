@@ -12,9 +12,11 @@ Firestore, so an open app updates live.
 | `add_task`, `update_task`, `set_task_completed` | create, edit, tick off tasks |
 | `add_block`, `update_block`, `set_block_completed` | the same for the calendar |
 | `add_note`, `search_notes` | save and find notes |
+| `delete_task`, `delete_block`, `delete_note` | permanently delete one item |
 
-There are no delete tools, on purpose. Claude can still overwrite text when it
-edits something.
+Deletes cannot be undone. Each one takes a single id, and deleting a task also
+deletes its time blocks, as in the app. To be asked every time, set the delete
+tools to need approval in the connector's settings.
 
 Times are in `America/New_York` (`TIME_ZONE` in `api/_digest.js`).
 

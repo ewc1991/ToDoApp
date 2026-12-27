@@ -23,6 +23,7 @@ function fakeUser(seed = {}) {
         if (!(id in docs)) throw new Error('NOT_FOUND')
         docs[id] = { ...docs[id], ...v }
       },
+      delete: async () => { delete docs[id] },
     }
   }
   const snap = (coll, keep = () => true) => ({
@@ -42,6 +43,7 @@ function fakeUser(seed = {}) {
         return {
           update: (ref, v) => ops.push(() => ref.update(v)),
           set: (ref, v, o) => ops.push(() => ref.set(v, o)),
+          delete: (ref) => ops.push(() => ref.delete()),
           commit: async () => { for (const op of ops) await op() },
         }
       },
@@ -196,6 +198,25 @@ describe('planner operations', () => {
     expect(stored()).toMatchObject({ allDay: false, startTime: '08:00', endTime: '08:30' })
   })
 
+  it('deletes only the item asked for, and returns what was removed', async () => {
+    const user = fakeUser({
+      tasks: { a: task('a'), b: task('b') },
+      scheduledBlocks: { x: block('x', { todoTaskId: 'a' }), y: block('y', { todoTaskId: 'b' }), z: block('z') },
+      notes: { n: { id: 'n', body: 'keep me safe' }, m: { id: 'm', body: 'other' } },
+    })
+    const gone = await planner.deleteTask(user, { task_id: 'a' })
+    expect(gone.deleted_task.title).toBe('a')
+    expect(gone.deleted_blocks.map(b => b.id)).toEqual(['x'])
+    expect(Object.keys(user.data.tasks)).toEqual(['b'])
+    expect(Object.keys(user.data.scheduledBlocks)).toEqual(['y', 'z'])
+    await planner.deleteBlock(user, { block_id: 'y' })
+    expect(Object.keys(user.data.scheduledBlocks)).toEqual(['z'])
+    expect(Object.keys(user.data.tasks)).toEqual(['b'])
+    expect((await planner.deleteNote(user, { note_id: 'n' })).deleted_note.body).toBe('keep me safe')
+    expect(Object.keys(user.data.notes)).toEqual(['m'])
+    await expect(planner.deleteTask(user, { task_id: 'a' })).rejects.toThrow(planner.PlannerError)
+  })
+
   it('adds and finds notes', async () => {
     const user = fakeUser({ projects: { p: { id: 'p', name: 'Home' } }, notes: {
       old: { id: 'old', body: 'paint colours', projectId: 'p', createdAt: '2026-01-01' },
@@ -257,10 +278,12 @@ describe('MCP endpoint, through a real client', () => {
     expect((await fetch(url, { method: 'POST', headers, body: '{oops' })).status).toBe(400)
   })
 
-  it('offers the tools, none of which delete', async () => {
+  it('offers the tools, with every delete marked destructive', async () => {
     const { tools } = await withClient(c => c.listTools())
-    expect(tools).toHaveLength(10)
-    expect(tools.filter(t => /delete|remove/.test(t.name))).toEqual([])
+    expect(tools).toHaveLength(13)
+    const deletes = tools.filter(t => t.name.startsWith('delete_'))
+    expect(deletes).toHaveLength(3)
+    expect(deletes.every(t => t.annotations.destructiveHint && !t.annotations.readOnlyHint)).toBe(true)
   })
 
   it('adds a task and schedules it', async () => {

@@ -2,7 +2,7 @@
 //
 // A remote MCP server over Streamable HTTP. Stateless: serverless instances
 // share no memory, so each request gets its own server and plain JSON back.
-// There are deliberately no delete tools.
+// Delete tools take one id at a time; there is deliberately no bulk delete.
 //
 // Env (alongside FIREBASE_SERVICE_ACCOUNT and NOTES_USER_UID):
 //   MCP_SECRET  shared secret, sent by Claude as a bearer token
@@ -64,11 +64,20 @@ const TOOLS = [
   ['search_notes', planner.searchNotes, READ,
     'Search saved notes, newest first. Leave out query for the most recent ones.',
     { query: z.string().max(200).optional(), limit: z.number().int().min(1).max(50).optional() }],
+  ['delete_task', planner.deleteTask, EDIT,
+    'Permanently delete one task and any time blocks made from it. Only when the user asks to delete it; use set_task_completed for finished tasks.',
+    { task_id: id }],
+  ['delete_block', planner.deleteBlock, EDIT,
+    'Permanently delete one calendar block. The task it came from, if any, is kept. Only when the user asks to delete or unschedule it.',
+    { block_id: id }],
+  ['delete_note', planner.deleteNote, EDIT,
+    'Permanently delete one note. Only when the user asks to delete it.',
+    { note_id: id }],
 ];
 
 export function buildServer(getUser = userDoc) {
   const server = new McpServer({ name: 'planner', title: 'Planner', version: '1.0.0' }, {
-    instructions: `The user's personal daily planner: tasks, calendar blocks and notes. All dates and times are in ${TIME_ZONE}. Call get_schedule to learn today's date before working out words like "tomorrow". Nothing can be deleted from here; the user does that in the app.`,
+    instructions: `The user's personal daily planner: tasks, calendar blocks and notes. All dates and times are in ${TIME_ZONE}. Call get_schedule to learn today's date before working out words like "tomorrow". Deleting cannot be undone: delete only what the user asked to delete, and if more than one item could match, ask which one first.`,
   });
   for (const [name, run, annotations, description, inputSchema] of TOOLS) {
     server.registerTool(name, { description, inputSchema, annotations }, async (args) => {
