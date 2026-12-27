@@ -1,3 +1,9 @@
+// Recurrence types whose incomplete instances roll forward to today.
+// daily/weekdays/weekends deliberately don't roll — a missed day is just missed.
+// 'custom' does roll: it spans weeks or months, so an instance left undone
+// would otherwise be pruned before its next occurrence ever came round.
+export const ROLLOVER_TYPES = new Set(['weekly', 'biweekly', 'monthly', 'custom']);
+
 function matchesWeekOccurrence(date, occurrence) {
   if (occurrence === -1) {
     const next = new Date(date); next.setDate(date.getDate() + 7);

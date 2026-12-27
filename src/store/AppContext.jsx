@@ -7,20 +7,14 @@ import {
 import { db } from '../firebase';
 import { useAuth } from './AuthContext';
 import { today, formatDate, addDays } from '../utils/dateUtils';
-import { templatesNeedingInstance } from '../utils/recurringUtils';
+import { templatesNeedingInstance, ROLLOVER_TYPES } from '../utils/recurringUtils';
 import { reorderPlan, duplicateRecurringIds, blocksToCarry } from '../utils/taskUtils';
 import { descendantIds, nextFolderIndex } from '../utils/projectUtils';
 import { toTitleCase, titleCaseNote, TITLE_CASE_VERSION } from '../utils/titleCase';
+import {
+  genId, ts, nextSortIndex, newTask, newBlock, newNote, withTitleCase,
+} from '../utils/records';
 
-const genId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-const ts = () => new Date().toISOString();
-
-
-// Recurrence types whose incomplete instances roll forward to today.
-// daily/weekdays/weekends deliberately don't roll — a missed day is just missed.
-// 'custom' does roll: it spans weeks or months, so an instance left undone
-// would otherwise be pruned before its next occurrence ever came round.
-const ROLLOVER_TYPES = new Set(['weekly', 'biweekly', 'monthly', 'custom']);
 // Non-rolling recurring instances are deleted once older than this, so they
 // don't accumulate in Firestore (and in memory) forever.
 const STALE_RECURRING_DAYS = 14;
@@ -30,14 +24,6 @@ const dateDaysAgo = (n) => {
   d.setDate(d.getDate() - n);
   return formatDate(d);
 };
-
-// Edits get the same Title Case as new items, but only when the edit touches
-// that field — completing or moving an item leaves its text alone.
-const withTitleCase = (updates, field, fn) => ({
-  ...updates,
-  ...(typeof updates[field] === 'string' ? { [field]: fn(updates[field]) } : {}),
-  updatedAt: ts(),
-});
 
 // One-time pass that brings everything saved before Title Case existed into
 // line. Stamped in settings so it runs once per account, from whichever device
@@ -72,11 +58,6 @@ async function convertSavedTitles(uid) {
   await setDoc(doc(db, 'users', uid, 'settings', 'data'),
     { titleCaseVersion: TITLE_CASE_VERSION }, { merge: true });
 }
-
-// Next sortIndex that can't collide with an existing one.
-// (tasks.length collides as soon as anything has been deleted.)
-const nextSortIndex = (tasks) =>
-  tasks.reduce((max, t) => Math.max(max, t.sortIndex ?? -1), -1) + 1;
 
 // Built fresh each time rather than frozen at module load: a PWA left open
 // across midnight, or across a month boundary, would otherwise reset to the
@@ -417,14 +398,7 @@ export function AppProvider({ children }) {
     switch (action.type) {
 
       case 'ADD_TASK': {
-        const task = {
-          id: genId(), title: toTitleCase(action.title), notes: action.notes || '',
-          completed: false, assignedDate: action.assignedDate || null,
-          recurringTemplateId: action.recurringTemplateId || null,
-          priority: action.priority || null,
-          sortIndex: nextSortIndex(s.tasks),
-          createdAt: ts(), updatedAt: ts(),
-        };
+        const task = newTask(action, s.tasks);
         enriched = { ...action, task };
         if (uid) setDoc(doc(db, 'users', uid, 'tasks', task.id), task).catch(handleErrRef.current);
         break;
@@ -488,17 +462,7 @@ export function AppProvider({ children }) {
       }
 
       case 'ADD_SCHEDULED_BLOCK': {
-        // An all-day block gets explicit nulls for its times: Firestore rejects
-        // undefined, and a stray clock value would put it back on the grid.
-        const allDay = Boolean(action.allDay);
-        const block = {
-          id: genId(), title: toTitleCase(action.title), notes: action.notes || '',
-          completed: false, date: action.date, allDay,
-          startTime: allDay ? null : action.startTime,
-          endTime: allDay ? null : action.endTime,
-          todoTaskId: action.todoTaskId || null,
-          createdAt: ts(), updatedAt: ts(),
-        };
+        const block = newBlock(action);
         enriched = { ...action, block };
         if (uid) setDoc(doc(db, 'users', uid, 'scheduledBlocks', block.id), block).catch(handleErrRef.current);
         break;
@@ -604,11 +568,7 @@ export function AppProvider({ children }) {
       }
 
       case 'ADD_NOTE': {
-        const note = {
-          id: genId(), body: titleCaseNote(action.body || ''),
-          projectId: action.projectId || null,
-          createdAt: ts(), updatedAt: ts(),
-        };
+        const note = newNote(action);
         enriched = { ...action, note };
         if (uid) setDoc(doc(db, 'users', uid, 'notes', note.id), note).catch(handleErrRef.current);
         break;
