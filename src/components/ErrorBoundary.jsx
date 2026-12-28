@@ -1,12 +1,12 @@
 import React from 'react'
-import { hardRefresh } from '../utils/hardRefresh.js'
+import { hardRefresh, REFRESH_OFFLINE } from '../utils/hardRefresh.js'
 
 // Without this, a single bad record (or any render throw) blanks the whole PWA
 // with no way back other than clearing site data by hand.
 export default class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props)
-    this.state = { error: null }
+    this.state = { error: null, refreshFailed: false }
   }
 
   static getDerivedStateFromError(error) {
@@ -15,6 +15,10 @@ export default class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     console.error('Unhandled render error:', error, info)
+  }
+
+  refresh = async () => {
+    if (!(await hardRefresh())) this.setState({ refreshFailed: true })
   }
 
   render() {
@@ -32,10 +36,11 @@ export default class ErrorBoundary extends React.Component {
             <button className="btn btn-primary" onClick={() => window.location.reload()}>
               Reload
             </button>
-            <button className="btn btn-secondary" onClick={hardRefresh}>
+            <button className="btn btn-secondary" onClick={this.refresh}>
               Clear Cache &amp; Reload
             </button>
           </div>
+          {this.state.refreshFailed && <p className="error-boundary-text">{REFRESH_OFFLINE}</p>}
           <details className="error-boundary-details">
             <summary>Technical details</summary>
             <pre>{String(this.state.error?.stack || this.state.error)}</pre>

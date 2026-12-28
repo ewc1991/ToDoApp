@@ -31,6 +31,18 @@ export async function subscribeToPush() {
   return subscription.toJSON() // { endpoint, keys: { p256dh, auth } }
 }
 
+// Cancels this device's subscription, handing its endpoint to `forget` first so
+// the saved copy can be removed too. If that fails, the server drops the copy
+// the next time it tries to send to it.
+export async function unsubscribeFromPush(forget) {
+  if (!pushSupported()) return
+  const registration = await navigator.serviceWorker.getRegistration()
+  const subscription = await registration?.pushManager.getSubscription()
+  if (!subscription) return
+  await forget(subscription.endpoint)
+  await subscription.unsubscribe()
+}
+
 // A Firestore document id can't contain "/", which every push endpoint URL
 // does — base64url-encode it instead. Deterministic, so re-subscribing the
 // same device overwrites its own doc rather than piling up duplicates.

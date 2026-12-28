@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { doc, setDoc } from 'firebase/firestore'
+import { doc, setDoc, deleteDoc } from 'firebase/firestore'
 import ConfirmDialog from './Popups/ConfirmDialog.jsx'
 import { useApp } from '../store/AppContext.jsx'
 import { useAuth } from '../store/AuthContext.jsx'
 import { db } from '../firebase'
-import { hardRefresh, shouldResubscribe, clearResubscribe } from '../utils/hardRefresh.js'
-import { pushSupported, subscribeToPush, subscriptionDocId } from '../utils/push.js'
+import { hardRefresh, REFRESH_OFFLINE, shouldResubscribe, clearResubscribe } from '../utils/hardRefresh.js'
+import { pushSupported, subscribeToPush, unsubscribeFromPush, subscriptionDocId } from '../utils/push.js'
 
 const TABS = [
   { id: 'calendar', label: 'Calendar' },
@@ -46,11 +46,27 @@ async function savePushSubscription(uid) {
   return true
 }
 
+// Stops notifications and clears the icon badge on this device. Never blocks
+// signing out: offline, the delete would otherwise wait for a connection.
+async function silenceDevice(uid) {
+  clearResubscribe()
+  try {
+    navigator.clearAppBadge?.()?.catch?.(() => {})
+    await unsubscribeFromPush(endpoint => Promise.race([
+      deleteDoc(doc(db, 'users', uid, 'pushSubscriptions', subscriptionDocId(endpoint))).catch(() => {}),
+      new Promise(resolve => setTimeout(resolve, 2000)),
+    ]))
+  } catch (err) {
+    console.error('Could not cancel push:', err)
+  }
+}
+
 export default function Header() {
   const { state, dispatch } = useApp()
   const { user, logOut } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
   const [confirmingRefresh, setConfirmingRefresh] = useState(false)
+  const [refreshFailed, setRefreshFailed] = useState(false)
   const menuRef = useRef(null)
   const now = useNow()
   const clock = formatClock(now)
@@ -67,9 +83,16 @@ export default function Header() {
   const unreadNotes = state.notes.filter(n => n.unread).length
   const onNotes = state.currentPage === 'notes'
 
-  // Looking at the Notes page counts as reading whatever arrives while it's open.
+  // Looking at the Notes page counts as reading whatever arrives while it's open,
+  // but a tab in the background is not being looked at.
   useEffect(() => {
-    if (onNotes && unreadNotes > 0) dispatch({ type: 'MARK_NOTES_READ' })
+    if (!onNotes || !unreadNotes) return
+    const markRead = () => {
+      if (document.visibilityState === 'visible') dispatch({ type: 'MARK_NOTES_READ' })
+    }
+    markRead()
+    document.addEventListener('visibilitychange', markRead)
+    return () => document.removeEventListener('visibilitychange', markRead)
   }, [onNotes, unreadNotes, dispatch])
 
   // iOS only honours the icon badge once notification permission is granted,
@@ -114,6 +137,16 @@ export default function Header() {
     } catch (err) {
       console.error('Push subscription failed:', err)
     }
+  }
+
+  async function signOutHere() {
+    setMenuOpen(false)
+    if (uid) await silenceDevice(uid)
+    logOut()
+  }
+
+  async function refreshApp() {
+    if (!(await hardRefresh())) setRefreshFailed(true)
   }
 
   // Home-screen icon badge (PWA). Unsupported browsers just skip it.
@@ -171,14 +204,14 @@ export default function Header() {
             <div className="header-dropdown-divider" />
             <button
               className="header-dropdown-item"
-              onClick={() => { setConfirmingRefresh(true); setMenuOpen(false) }}
+              onClick={() => { setRefreshFailed(false); setConfirmingRefresh(true); setMenuOpen(false) }}
             >
               Refresh App
             </button>
             <div className="header-dropdown-divider" />
             <button
               className="header-dropdown-item"
-              onClick={() => { logOut(); setMenuOpen(false) }}
+              onClick={signOutHere}
             >
               Sign Out
             </button>
@@ -189,9 +222,9 @@ export default function Header() {
         <ConfirmDialog
           title="Refresh app"
           message="Clear the app cache and reload?"
-          detail="Your data is safe — this only clears files stored on this device."
+          detail={refreshFailed ? REFRESH_OFFLINE : 'Your data is safe — this only clears files stored on this device.'}
           confirmLabel="Refresh"
-          onConfirm={hardRefresh}
+          onConfirm={refreshApp}
           onCancel={() => setConfirmingRefresh(false)}
         />
       )}

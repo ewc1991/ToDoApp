@@ -39,6 +39,11 @@ export function useSpeechInput(onTranscript, onFinish) {
     const r = recognitionRef.current;
     recognitionRef.current = null;
     r?.stop();
+    // Save was pressed and the page or dialog closed before the last phrase
+    // arrived. Save what there is rather than nothing.
+    const pending = afterRef.current;
+    afterRef.current = null;
+    if (pending) onFinishRef.current?.(pending.action);
   }, []);
 
   // Runs after the render that holds the last phrase, so onFinish sees it.
@@ -84,8 +89,22 @@ export function useSpeechInput(onTranscript, onFinish) {
     };
     recognition.forceEnd = end;
     recognitionRef.current = recognition;
-    recognition.start();
+    try {
+      recognition.start();
+    } catch {
+      recognitionRef.current = null;
+      setStatus('idle');
+      setError('Dictation could not start. Try again.');
+      return;
+    }
     setStatus('recording');
+  }, []);
+
+  // Only once something is waiting on the last phrase. After a plain stop it is
+  // welcome however late it arrives.
+  const limitWait = useCallback(() => {
+    clearTimeout(stopTimer.current);
+    if (recognitionRef.current) stopTimer.current = setTimeout(recognitionRef.current.forceEnd, STOP_WAIT_MS);
   }, []);
 
   const stop = useCallback(() => {
@@ -93,8 +112,6 @@ export function useSpeechInput(onTranscript, onFinish) {
     if (!r) return;
     setStatus('stopping');
     r.stop();
-    clearTimeout(stopTimer.current);
-    stopTimer.current = setTimeout(r.forceEnd, STOP_WAIT_MS);
   }, []);
 
   const toggle = useCallback(() => {
@@ -105,16 +122,23 @@ export function useSpeechInput(onTranscript, onFinish) {
     setError('');
     if (status === 'recording') stop();
     // Tapped again before the last session closed: start once it has.
-    else if (status === 'stopping') restartRef.current = !restartRef.current;
-    else start();
-  }, [status, start, stop]);
+    else if (status === 'stopping') {
+      restartRef.current = !restartRef.current;
+      if (restartRef.current) limitWait();
+      else if (!afterRef.current) clearTimeout(stopTimer.current);
+    } else start();
+  }, [status, start, stop, limitWait]);
 
   const finish = useCallback((action) => {
     restartRef.current = false;
     if (!recognitionRef.current) { onFinishRef.current?.(action); return; }
     afterRef.current = { action };
     stop();
-  }, [stop]);
+    limitWait();
+  }, [stop, limitWait]);
 
-  return { supported: speechSupported, recording: status === 'recording', toggle, finish, error };
+  // Drops a finish that is still waiting, for Cancel and Delete.
+  const cancel = useCallback(() => { afterRef.current = null; }, []);
+
+  return { supported: speechSupported, recording: status === 'recording', toggle, finish, cancel, error };
 }

@@ -271,6 +271,48 @@ describe('planner operations', () => {
     expect(ticked.data.scheduledBlocks.y.date).toBe('2026-03-10')
   })
 
+  it('keeps an overdue task and its block together', async () => {
+    // Both left on the 9th and unticked: finishing the block finishes both today.
+    const done = fakeUser({
+      tasks: { a: task('a', { assignedDate: '2026-03-09' }) },
+      scheduledBlocks: { y: block('y', { date: '2026-03-09', todoTaskId: 'a' }) },
+    })
+    await planner.setBlockCompleted(done, { block_id: 'y', completed: true }, NOW)
+    expect(done.data.tasks.a).toMatchObject({ assignedDate: '2026-03-10', completed: true })
+    // Shown as today's, given a time today, then moved: the task goes along.
+    const late = fakeUser({
+      tasks: { a: task('a', { assignedDate: '2026-03-09' }) },
+      scheduledBlocks: { b: block('b', { todoTaskId: 'a' }) },
+    })
+    await planner.updateBlock(late, { block_id: 'b', date: '2026-03-11' }, NOW)
+    expect(late.data.tasks.a.assignedDate).toBe('2026-03-11')
+  })
+
+  it('moves a recurring item with its block, unless that day has its own', async () => {
+    const seed = {
+      recurringTemplates: { g: { id: 'g', title: 'Gym', recurrenceType: 'daily' } },
+      tasks: { i: task('i', { assignedDate: '2026-03-10', recurringTemplateId: 'g' }) },
+      scheduledBlocks: { b: block('b', { todoTaskId: 'i' }) },
+    }
+    const free = fakeUser(seed)
+    await planner.updateBlock(free, { block_id: 'b', date: '2026-03-12' }, NOW)
+    expect(free.data.tasks.i.assignedDate).toBe('2026-03-12')
+    const taken = fakeUser({ ...seed, tasks: { ...seed.tasks, j: task('j', { assignedDate: '2026-03-12', recurringTemplateId: 'g' }) } })
+    await planner.updateBlock(taken, { block_id: 'b', date: '2026-03-12' }, NOW)
+    expect(taken.data.tasks.i.assignedDate).toBe('2026-03-10')
+  })
+
+  it('shows an overdue weekly item once when today has one too', async () => {
+    const user = fakeUser({
+      recurringTemplates: { w: { id: 'w', title: 'Water', recurrenceType: 'weekly', dayOfWeek: 2 } },
+      tasks: {
+        old: task('old', { assignedDate: '2026-03-03', recurringTemplateId: 'w' }),
+        now: task('now', { assignedDate: '2026-03-10', recurringTemplateId: 'w' }),
+      },
+    })
+    expect((await planner.getSchedule(user, {}, NOW)).days[0].tasks).toHaveLength(1)
+  })
+
   it('does not promise a recurring item that was deleted, or hide one with no date', async () => {
     const user = fakeUser({
       recurringTemplates: { g: { id: 'g', title: 'Gym', recurrenceType: 'daily' } },

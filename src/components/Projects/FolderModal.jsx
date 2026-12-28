@@ -1,14 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react'
 import Modal from '../Popups/Modal.jsx'
 import { useApp } from '../../store/AppContext.jsx'
-import { folderOptions } from '../../utils/projectUtils.js'
+import { folderOptions, parentIdOf } from '../../utils/projectUtils.js'
 
 // Creates a folder (no `folder` given) or renames / moves an existing one.
 // parentId is where a new folder goes by default.
 export default function FolderModal({ folder = null, parentId = null, onClose }) {
   const { state, dispatch } = useApp()
   const [name, setName] = useState(folder?.name ?? '')
-  const [parent, setParent] = useState(folder ? (folder.parentId ?? '') : (parentId ?? ''))
+  const [parent, setParent] = useState(folder ? (parentIdOf(state.projects, folder) ?? '') : (parentId ?? ''))
   const inputRef = useRef(null)
 
   useEffect(() => { setTimeout(() => inputRef.current?.select(), 50) }, [])

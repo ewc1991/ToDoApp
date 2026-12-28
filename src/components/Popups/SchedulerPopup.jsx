@@ -49,6 +49,7 @@ export default function SchedulerPopup({ date, blockId, prefill, onClose }) {
   }
 
   const save = () => {
+    if (gone) return
     if (!title.trim() || !blockDate) return
     if (!allDay) {
       if (!startTime || !endTime) return
@@ -82,7 +83,7 @@ export default function SchedulerPopup({ date, blockId, prefill, onClose }) {
     onClose()
   }
 
-  const { recording, toggle: toggleRecording, finish: finishSpeech, error: speechError } = useSpeechInput(
+  const { recording, toggle: toggleRecording, finish: finishSpeech, cancel: cancelSpeech, error: speechError } = useSpeechInput(
     text => setTitle(prev => appendTranscript(prev, text)),
     () => save()
   )
@@ -90,7 +91,10 @@ export default function SchedulerPopup({ date, blockId, prefill, onClose }) {
   // Waits for the last dictated words before saving.
   const handleSave = () => finishSpeech()
 
+  const handleCancel = () => { cancelSpeech(); onClose() }
+
   const confirmDelete = () => {
+    cancelSpeech()
     dispatch({ type: 'DELETE_SCHEDULED_BLOCK', id: existing.id })
     onClose()
   }
@@ -117,7 +121,7 @@ export default function SchedulerPopup({ date, blockId, prefill, onClose }) {
         <>
           {existing && <button className="btn btn-danger" onClick={() => setConfirming(true)}>Delete</button>}
           <div style={{ flex: 1 }} />
-          <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+          <button className="btn btn-secondary" onClick={handleCancel}>Cancel</button>
           <button className="btn btn-primary" onClick={handleSave} disabled={!timeValid || !blockDate}>Save</button>
         </>
       }

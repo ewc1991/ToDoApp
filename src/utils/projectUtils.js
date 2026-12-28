@@ -19,43 +19,44 @@ function breaksLoop(p, byId) {
   return cur === p && loop.every(id => p.id <= id);
 }
 
-// The folders directly inside parentId, in display order. A folder whose parent
-// no longer exists (deleted on another device mid-sync) shows at the top level
-// rather than vanishing.
+// Where a folder is shown. One whose parent no longer exists (deleted on another
+// device mid-sync) is at the top level rather than vanishing. Everything below
+// goes by this, never by the raw parentId.
+export function parentIdOf(projects, p, byId = new Map(projects.map(x => [x.id, x]))) {
+  return p.parentId && byId.has(p.parentId) && !breaksLoop(p, byId) ? p.parentId : null;
+}
+
+// The folders directly inside parentId, in display order.
 export function childFolders(projects, parentId = null) {
   const byId = new Map(projects.map(p => [p.id, p]));
   return projects
-    .filter(p => {
-      const parent = p.parentId && byId.has(p.parentId) && !breaksLoop(p, byId) ? p.parentId : null;
-      return parent === (parentId ?? null);
-    })
+    .filter(p => parentIdOf(projects, p, byId) === (parentId ?? null))
     .sort(bySortIndex);
 }
 
-// The chain of folders from the top level down to id, inclusive. Stops on a
-// cycle so a bad write can't hang the page.
+// The chain of folders from the top level down to id, inclusive.
 export function folderPath(projects, id) {
   const byId = new Map(projects.map(p => [p.id, p]));
   const path = [];
-  const seen = new Set();
   let cur = byId.get(id);
-  while (cur && !seen.has(cur.id)) {
-    seen.add(cur.id);
+  while (cur) {
     path.unshift(cur);
-    cur = cur.parentId ? byId.get(cur.parentId) : null;
+    cur = byId.get(parentIdOf(projects, cur, byId));
   }
   return path;
 }
 
 // id and every folder nested anywhere under it.
 export function descendantIds(projects, id) {
+  const byId = new Map(projects.map(p => [p.id, p]));
+  const parents = projects.map(p => [p.id, parentIdOf(projects, p, byId)]);
   const out = new Set([id]);
   let grew = true;
   while (grew) {
     grew = false;
-    for (const p of projects) {
-      if (p.parentId && out.has(p.parentId) && !out.has(p.id)) {
-        out.add(p.id);
+    for (const [child, parent] of parents) {
+      if (parent && out.has(parent) && !out.has(child)) {
+        out.add(child);
         grew = true;
       }
     }

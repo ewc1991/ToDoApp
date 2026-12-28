@@ -32,7 +32,9 @@ describe('folderPath', () => {
   });
   it('survives a cycle', () => {
     const loop = [f('a', 'b'), f('b', 'a')];
-    expect(folderPath(loop, 'a').map(p => p.id)).toEqual(['b', 'a']);
+    // The lowest id counts as top level, as on the page.
+    expect(folderPath(loop, 'b').map(p => p.id)).toEqual(['a', 'b']);
+    expect(folderPath(loop, 'a').map(p => p.id)).toEqual(['a']);
   });
 });
 
@@ -71,5 +73,8 @@ describe('folders moved into each other', () => {
     const loop = [{ id: 'a', name: 'A', parentId: 'b' }, { id: 'b', name: 'B', parentId: 'a' }, { id: 'c', name: 'C', parentId: 'b' }]
     expect(childFolders(loop).map(p => p.id)).toEqual(['a'])
     expect(folderOptions(loop).map(o => o.id)).toEqual(['a', 'b', 'c'])
+    // Deleting the inner folder must not take the one it is shown inside.
+    expect([...descendantIds(loop, 'b')]).toEqual(['b', 'c'])
+    expect(folderPath(loop, 'c').map(p => p.id)).toEqual(['a', 'b', 'c'])
   })
 })

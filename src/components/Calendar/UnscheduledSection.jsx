@@ -136,7 +136,10 @@ export default function UnscheduledSection({ tasks, backlogTasks = [], date, act
   }, [])
 
   useEffect(() => {
-    if (showAdd) setTimeout(() => inlineRef.current?.focus(), 30)
+    if (!showAdd) return
+    // Escape removes the box without a blur event, so the mark is still set.
+    cancelledRef.current = false
+    setTimeout(() => inlineRef.current?.focus(), 30)
   }, [showAdd])
 
   const handleInlineAdd = () => {

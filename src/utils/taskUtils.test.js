@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { reorderPlan, duplicateRecurringIds, byPriority, isHighPriority, groupUnscheduled, sortableOrder, blocksToCarry } from './taskUtils.js'
+import {
+  reorderPlan, duplicateRecurringIds, byPriority, isHighPriority, groupUnscheduled, sortableOrder, blocksToCarry,
+  movesWithBlock, asOfToday,
+} from './taskUtils.js'
 
 const tasks = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }]
 
@@ -199,5 +202,35 @@ describe('blocksToCarry', () => {
 
   it('carries nothing once the window has already been run today', () => {
     expect(blocksToCarry(blocks, '2026-11-14', '2026-11-14')).toEqual([])
+  })
+})
+
+describe('movesWithBlock', () => {
+  const gym = { id: 'a', assignedDate: '2026-03-10', recurringTemplateId: 'g' }
+  it('takes a task due the day its block was on', () => {
+    expect(movesWithBlock({ id: 'x', assignedDate: '2026-03-10' }, '2026-03-10', '2026-03-11', [])).toBe(true)
+    expect(movesWithBlock({ id: 'x', assignedDate: '2026-03-12' }, '2026-03-10', '2026-03-11', [])).toBe(false)
+  })
+  it('leaves a recurring item when the new day has its own', () => {
+    const other = { ...gym, id: 'b', assignedDate: '2026-03-11' }
+    expect(movesWithBlock(gym, '2026-03-10', '2026-03-11', [gym])).toBe(true)
+    expect(movesWithBlock(gym, '2026-03-10', '2026-03-11', [gym, other])).toBe(false)
+  })
+})
+
+describe('asOfToday', () => {
+  it('counts blocks left from yesterday as today\'s, so reminders cover them', () => {
+    const block = { id: 'b', date: '2026-03-09', completed: false }
+    const { blocks } = asOfToday({ tasks: [], templates: [], blocks: [block], todayStr: '2026-03-10', lastBlockCarryDate: null })
+    expect(blocks[0].date).toBe('2026-03-10')
+  })
+  it('drops the copy when a missed weekly item meets this week\'s', () => {
+    const at = (id, assignedDate) => ({ id, assignedDate, completed: false, recurringTemplateId: 'w' })
+    const { tasks, duplicates } = asOfToday({
+      tasks: [at('old', '2026-03-03'), at('now', '2026-03-10')], blocks: [], todayStr: '2026-03-10',
+      templates: [{ id: 'w', recurrenceType: 'weekly' }],
+    })
+    expect(tasks).toHaveLength(1)
+    expect(duplicates.size).toBe(1)
   })
 })

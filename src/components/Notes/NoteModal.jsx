@@ -13,16 +13,17 @@ export default function NoteModal({ noteId, onClose }) {
   const note = state.notes.find(n => n.id === noteId)
 
   // The edit in progress: draft is what has been typed, base the text it
-  // started from. While they match, the live note is shown, so a change made
-  // elsewhere (another device, the webhook, Claude) is picked up while idle
-  // instead of being silently overwritten on save.
+  // started from. Null until the first change, and until then the live note is
+  // shown, so a change made elsewhere (another device, the webhook, Claude) is
+  // picked up instead of being silently overwritten on save. Typing back to the
+  // original wording is still editing: the text must not change under the cursor.
   const live = note?.body ?? ''
-  const [edit, setEdit] = useState({ draft: '', base: '' })
-  const dirty = edit.draft !== edit.base
+  const [edit, setEdit] = useState(null)
+  const dirty = edit !== null && edit.draft !== edit.base
   // Every edit, typed or dictated, goes through here. The first one starts from
   // the text on screen now, not the text from when the note was opened.
   const change = (fn) => setEdit(prev => {
-    const from = prev.draft !== prev.base ? prev : { draft: live, base: live }
+    const from = prev ?? { draft: live, base: live }
     return { ...from, draft: fn(from.draft) }
   })
   const [date, setDate] = useState('')
@@ -42,13 +43,13 @@ export default function NoteModal({ noteId, onClose }) {
 
   // Deleted elsewhere while open. Unsaved text is kept and can still be saved.
   const gone = !note
-  const closeNow = gone && !dirty
+  const closeNow = gone && !edit
   useEffect(() => { if (closeNow) onClose() }, [closeNow, onClose])
 
-  const body = dirty ? edit.draft : live
-  const conflict = dirty && !gone && live !== edit.base
+  const body = edit ? edit.draft : live
+  const conflict = edit !== null && !gone && live !== edit.base
 
-  const takeIncoming = () => setEdit({ draft: '', base: '' })
+  const takeIncoming = () => setEdit(null)
 
   const timeValid = !date || !startTime || Boolean(endTime && timeToMinutes(endTime) > timeToMinutes(startTime))
   const scheduled = Boolean(date && startTime && endTime && timeValid)
@@ -92,7 +93,7 @@ export default function NoteModal({ noteId, onClose }) {
     }
   }
 
-  const { recording, toggle: toggleRecording, finish: finishSpeech, error: speechError } = useSpeechInput(
+  const { recording, toggle: toggleRecording, finish: finishSpeech, cancel: cancelSpeech, error: speechError } = useSpeechInput(
     text => change(prev => appendTranscript(prev, text)),
     (action) => (action === 'convert' ? convertToTask(null) : save())
   )
@@ -112,7 +113,10 @@ export default function NoteModal({ noteId, onClose }) {
   const useAllDay = () => { handleStartChange(''); setAllDay(true) }
   const clearWhen = () => { handleStartChange(''); setAllDay(false) }
 
+  const handleCancel = () => { cancelSpeech(); onClose() }
+
   const confirmDelete = () => {
+    cancelSpeech()
     dispatch({ type: 'DELETE_NOTE', id: noteId })
     onClose()
   }
@@ -131,7 +135,7 @@ export default function NoteModal({ noteId, onClose }) {
             → To Do
           </button>
           <div style={{ flex: 1 }} />
-          <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+          <button className="btn btn-secondary" onClick={handleCancel}>Cancel</button>
           <button
             className={`btn ${date ? 'btn-convert' : 'btn-primary'}`}
             onClick={handleSave}

@@ -33,7 +33,7 @@ const TOOLS = [
     'Show the planner for one or more days: time blocks, all-day items and tasks due. Also returns today\'s date. Unfinished items from earlier days appear under today. Titles in recurring_not_created_yet have no id and cannot be changed until the app is opened on that day.',
     { start_date: date.optional().describe('First day, YYYY-MM-DD. Defaults to today.'), days: z.number().int().min(1).max(31).optional() }],
   ['list_tasks', planner.listTasks, READ,
-    'List or search to-do tasks and get their ids. Defaults to open tasks of any date.',
+    'List or search to-do tasks and get their ids. Defaults to open tasks of any date. "today" leaves out unfinished tasks from earlier days, which are "overdue" here; to see everything on today, use get_schedule.',
     {
       status: z.enum(['open', 'completed', 'all']).optional(),
       when: z.enum(['any', 'today', 'overdue', 'upcoming', 'no_date']).optional(),

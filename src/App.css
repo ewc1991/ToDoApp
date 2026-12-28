@@ -136,6 +136,8 @@ a { color: inherit; text-decoration: none; }
 .app {
   display: flex; flex-direction: column; height: 100dvh; overflow: hidden;
   position: relative; background: #FEFCF7;
+  /* Clear of the notch when the phone is held sideways. */
+  padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);
 }
 /* Ambient mood-lighting behind everything */
 .app::before {
@@ -1013,12 +1015,13 @@ a { color: inherit; text-decoration: none; }
 .modal {
   background: var(--bg); border-radius: var(--r-xl);
   box-shadow: var(--shadow-xl), 0 0 0 1px rgba(255,255,255,.4) inset;
-  width: 100%; max-width: 460px;
+  width: 100%; max-width: 460px; max-height: 100%;
+  display: flex; flex-direction: column;
   animation: slide-up .24s cubic-bezier(0.34, 1.56, 0.64, 1);
   overflow: hidden; border: 1px solid rgba(234,228,220,.8);
 }
 .modal-header {
-  display: flex; align-items: center; justify-content: space-between;
+  flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
   padding: 20px 22px 16px; border-bottom: 1px solid var(--border);
   background: linear-gradient(135deg, #FFFEF4 0%, #FFFAF5 100%);
 }
@@ -1035,8 +1038,14 @@ a { color: inherit; text-decoration: none; }
   transition: all .22s cubic-bezier(0.34,1.56,0.64,1); line-height: 1;
 }
 .modal-close:hover { background: var(--gold-light); color: var(--gold-dark); transform: rotate(90deg) scale(1.15); box-shadow: 0 2px 8px rgba(212,160,23,.2); }
-.modal-body { padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; }
+/* The part that scrolls when the dialog is taller than the screen. */
+.modal-body {
+  padding: 20px 22px; display: flex; flex-direction: column; gap: 14px;
+  min-height: 0; overflow-y: auto;
+}
+.modal-body > * { flex-shrink: 0; }
 .modal-footer {
+  flex-shrink: 0;
   padding: 14px 22px 20px;
   display: flex; justify-content: flex-end; gap: 8px; align-items: center;
   border-top: 1px solid var(--border); background: var(--surface);
@@ -1425,6 +1434,11 @@ input[type="time"]::-webkit-inner-spin-button { display: none; }
   .todo-item:hover, .recurring-item:hover { transform: none; }
   .task-item:hover { transform: none; }
   .sched-block:hover { transform: translateX(2px); }
+}
+
+/* The tab bar clears the bottom edge itself; without it the page has to. */
+@media (min-width: 681px) {
+  .app { padding-bottom: env(safe-area-inset-bottom); }
 }
 
 /* iOS zooms the page in whenever a field under 16px gets focus (tapping the

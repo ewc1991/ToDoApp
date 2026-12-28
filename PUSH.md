@@ -12,6 +12,9 @@ Each run also looks an hour ahead: unfinished blocks starting within the next
 the same notification with their start times, so you get a heads-up before
 they begin, not just once they're underway.
 
+Unfinished blocks from earlier days count as today's, in the same time slot,
+even before the app has been opened and has moved them.
+
 ## Setup
 
 **1. VAPID keys** — identify this server to the push services (Apple's,

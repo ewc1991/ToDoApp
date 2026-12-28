@@ -1,15 +1,15 @@
 import React, { createContext, useContext, useReducer, useEffect, useCallback, useRef, useState } from 'react';
 import {
   doc, collection,
-  setDoc, updateDoc, deleteDoc, writeBatch, arrayUnion, getDoc, getDocs,
-  getDocFromServer, getDocsFromServer,
+  setDoc, updateDoc, deleteDoc, writeBatch, runTransaction, arrayUnion, getDoc, getDocs,
+  getDocsFromServer, query, where, limit,
   onSnapshot,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from './AuthContext';
 import { today, formatDate } from '../utils/dateUtils';
 import { templatesNeedingInstance, templateEditPlan, shouldRecurOnDate, ROLLOVER_TYPES } from '../utils/recurringUtils';
-import { reorderPlan, duplicateRecurringIds, asOfToday } from '../utils/taskUtils';
+import { reorderPlan, asOfToday, movesWithBlock } from '../utils/taskUtils';
 import { descendantIds, nextFolderIndex } from '../utils/projectUtils';
 import { toTitleCase, titleCaseNote, TITLE_CASE_VERSION } from '../utils/titleCase';
 import {
@@ -58,6 +58,37 @@ async function convertSavedTitles(uid) {
   // Stamped last, so a pass cut short by a closed tab simply runs again.
   await setDoc(doc(db, 'users', uid, 'settings', 'data'),
     { titleCaseVersion: TITLE_CASE_VERSION }, { merge: true });
+}
+
+// Reads from the server through a query no listener uses. Asking with the same
+// query as a listener is answered from that listener's last view, which on a
+// phone that has just woken can be hours old.
+const readServer = async (uid, name, ...filters) => {
+  const snap = await getDocsFromServer(query(collection(db, 'users', uid, name), ...filters, limit(10000)));
+  return snap.docs;
+};
+const readAll = async (uid, name, ...filters) =>
+  (await readServer(uid, name, ...filters)).map(d => d.data());
+
+// Creates a day's recurring items. In a transaction, which checks what is on the
+// server at that moment and fails when offline. A plain write would wait on this
+// device and later land on top of items finished or edited elsewhere.
+async function createInstances(uid, dateStr, sortBase) {
+  const [templates, onDay] = await Promise.all([
+    readAll(uid, 'recurringTemplates'),
+    readAll(uid, 'tasks', where('assignedDate', '==', dateStr)),
+  ]);
+  const wanted = templatesNeedingInstance(templates, onDay, dateStr)
+    .map((t, i) => newInstance(t, dateStr, sortBase + i));
+  const settingsRef = doc(db, 'users', uid, 'settings', 'data');
+  await runTransaction(db, async tx => {
+    const settings = (await tx.get(settingsRef)).data() || {};
+    if ((settings.generatedDates || []).includes(dateStr)) return;
+    const refs = wanted.map(t => doc(db, 'users', uid, 'tasks', t.id));
+    const found = await Promise.all(refs.map(r => tx.get(r)));
+    wanted.forEach((t, i) => { if (!found[i].exists()) tx.set(refs[i], t); });
+    tx.set(settingsRef, { generatedDates: arrayUnion(dateStr) }, { merge: true });
+  });
 }
 
 // One-time migration from the old single-document format.
@@ -116,6 +147,15 @@ const makeInitialState = () => {
   };
 };
 
+// What the screen goes back to when a new day starts.
+const newDayView = () => {
+  const now = new Date();
+  return {
+    currentPlannerDate: null, lastVisitDate: today(), lastCompletedTask: null,
+    calendarMonth: now.getMonth(), calendarYear: now.getFullYear(),
+  };
+};
+
 // Merge settings from Firestore into current state, preserving client-only navigation state.
 // `hydrate` is true only for the first snapshot after sign-in.
 function applySettings(state, settings, hydrate) {
@@ -135,7 +175,7 @@ function applySettings(state, settings, hydrate) {
     return { ...merged, calendarMonth, calendarYear, plannerView, showCompletedTasks };
   }
   if ((incomingVisit ?? state.lastVisitDate) !== todayStr) {
-    return { ...merged, currentPlannerDate: null, lastVisitDate: todayStr, lastCompletedTask: null };
+    return { ...merged, ...newDayView() };
   }
   if (incomingDate !== undefined) merged.currentPlannerDate = incomingDate;
   return merged;
@@ -337,15 +377,6 @@ function reducer(state, action) {
         tasks: state.tasks.filter(t => t.recurringTemplateId !== action.id),
       };
 
-    case 'GENERATE_RECURRING_FOR_DATE': {
-      if (state.generatedDates.includes(action.dateStr) || !action.newTasks) return state;
-      return {
-        ...state,
-        tasks: [...state.tasks, ...action.newTasks],
-        generatedDates: [...state.generatedDates, action.dateStr],
-      };
-    }
-
     // ── Navigation ──────────────────────────────────────────
     case 'NAVIGATE_PAGE':
       return {
@@ -381,7 +412,7 @@ function reducer(state, action) {
     // The app stayed open (or was resumed from the background) into a new day:
     // start it the way a fresh load would.
     case 'NEW_DAY':
-      return { ...state, currentPlannerDate: null, lastVisitDate: today(), lastCompletedTask: null };
+      return { ...state, ...newDayView() };
 
     case 'DAY_READY':
       return { ...state, dayReady: action.date };
@@ -399,8 +430,7 @@ export function AppProvider({ children }) {
   const uid = user?.uid ?? null;
   const stateRef = useRef(state);
   const settingsReadyRef = useRef(false);
-  // Dates generation has already been kicked off for, tracked synchronously so
-  // a second dispatch in the same commit does not repeat the work.
+  // Dates being generated right now, so a second dispatch does not repeat the work.
   const generatingRef = useRef(new Set());
   const [networkError, setNetworkError] = useState(null);
   const networkErrorTimerRef = useRef(null);
@@ -498,7 +528,7 @@ export function AppProvider({ children }) {
         const block = s.scheduledBlocks.find(b => b.id === action.id);
         const task = block?.todoTaskId && updates.date && updates.date !== block.date
           ? s.tasks.find(t => t.id === block.todoTaskId) : null;
-        const taskMove = task && !task.recurringTemplateId && task.assignedDate === block.date
+        const taskMove = task && movesWithBlock(task, block.date, updates.date, s.tasks)
           ? { id: task.id, date: updates.date } : null;
         enriched = { ...action, updates, taskMove };
         if (uid) {
@@ -580,13 +610,14 @@ export function AppProvider({ children }) {
         const text = { title: after.title, notes: after.notes || '' };
         enriched = { ...action, updates, plan, newTasks, text };
         if (uid) {
-          const batch = writeBatch(db);
           const taskRef = (id) => doc(db, 'users', uid, 'tasks', id);
-          batch.update(doc(db, 'users', uid, 'recurringTemplates', action.id), updates);
-          plan.removeIds.forEach(id => batch.delete(taskRef(id)));
-          plan.renameIds.forEach(id => batch.update(taskRef(id), { ...text, updatedAt: ts() }));
-          newTasks.forEach(t => batch.set(taskRef(t.id), t));
-          batch.commit().catch(handleErrRef.current);
+          updateDoc(doc(db, 'users', uid, 'recurringTemplates', action.id), updates).catch(handleErrRef.current);
+          // Sent one by one: an instance deleted elsewhere fails to update, and in
+          // a batch that would throw away the whole edit.
+          plan.removeIds.forEach(id => deleteDoc(taskRef(id)).catch(handleErrRef.current));
+          plan.renameIds.forEach(id => updateDoc(taskRef(id), { ...text, updatedAt: ts() })
+            .catch(e => { if (e?.code !== 'not-found') handleErrRef.current(e); }));
+          newTasks.forEach(t => setDoc(taskRef(t.id), t).catch(handleErrRef.current));
         }
         break;
       }
@@ -691,28 +722,15 @@ export function AppProvider({ children }) {
       }
 
       case 'GENERATE_RECURRING_FOR_DATE': {
-        if (s.generatedDates.includes(action.dateStr)) break; // reducer also guards; skip Firestore write
-        // Already generated by this session. Must not fall through to the reducer: it would
-        // get no newTasks and throw spreading undefined, which blanked the app behind the
-        // error screen. That happens whenever the date leaves generatedDates while this ref
-        // still holds it — another device editing a template rewrites the list, and a phone
-        // PWA resumed from the background picks up that snapshot on open.
-        if (generatingRef.current.has(action.dateStr)) return action;
-        generatingRef.current.add(action.dateStr);
-        const base = nextSortIndex(s.tasks);
-        const newTasks = templatesNeedingInstance(s.recurringTemplates, s.tasks, action.dateStr)
-          .map((tmpl, i) => newInstance(tmpl, action.dateStr, base + i));
-        enriched = { ...action, newTasks };
-        if (uid) {
-          newTasks.forEach(task =>
-            setDoc(doc(db, 'users', uid, 'tasks', task.id), task).catch(handleErrRef.current)
-          );
-          // Use arrayUnion so this is atomic and idempotent
-          setDoc(doc(db, 'users', uid, 'settings', 'data'),
-            { generatedDates: arrayUnion(action.dateStr) },
-            { merge: true }).catch(handleErrRef.current);
-        }
-        break;
+        // Nothing is shown until the server has it; the listeners then bring it in.
+        const { dateStr } = action;
+        if (!uid || s.generatedDates.includes(dateStr) || generatingRef.current.has(dateStr)) return action;
+        generatingRef.current.add(dateStr);
+        createInstances(uid, dateStr, nextSortIndex(s.tasks))
+          // Offline is normal; CalendarPage asks again while the day is open.
+          .catch(e => { if (e?.code !== 'unavailable') handleErrRef.current(e); })
+          .finally(() => generatingRef.current.delete(dateStr));
+        return action;
       }
     }
 
@@ -802,14 +820,12 @@ export function AppProvider({ children }) {
       clearTimeout(retryTimer);
       try {
         if (!migrated) { await migrateLegacy(uid); migrated = true; }
-        const read = (name) => getDocsFromServer(collection(db, 'users', uid, name))
-          .then(snap => snap.docs.map(d => d.data()));
-        const [tasks, blocks, templates, settingsSnap] = await Promise.all([
-          read('tasks'), read('scheduledBlocks'), read('recurringTemplates'),
-          getDocFromServer(doc(db, 'users', uid, 'settings', 'data')),
+        const [tasks, blocks, templates, settingsDocs] = await Promise.all([
+          readAll(uid, 'tasks'), readAll(uid, 'scheduledBlocks'), readAll(uid, 'recurringTemplates'),
+          readServer(uid, 'settings'),
         ]);
         if (cancelled) return;
-        const settings = settingsSnap.exists() ? settingsSnap.data() : {};
+        const settings = settingsDocs.find(d => d.id === 'data')?.data() || {};
 
         const next = asOfToday({
           tasks, blocks, templates, todayStr, lastBlockCarryDate: settings.lastBlockCarryDate,
@@ -820,11 +836,7 @@ export function AppProvider({ children }) {
         const stale = tasks.filter(t =>
           t.recurringTemplateId && t.assignedDate && t.assignedDate < cutoff && !t.completed
           && typeOf.has(t.recurringTemplateId) && !ROLLOVER_TYPES.has(typeOf.get(t.recurringTemplateId)));
-        // Checked after the roll, so a weekly item missed twice lands on today once.
-        const linkedTaskIds = new Set(blocks.map(b => b.todoTaskId).filter(Boolean));
-        const doomed = new Set([
-          ...stale.map(t => t.id), ...duplicateRecurringIds(next.tasks, linkedTaskIds),
-        ]);
+        const doomed = new Set([...stale.map(t => t.id), ...next.duplicates]);
         const kept = next.tasks.filter(t => !doomed.has(t.id));
         const generate = !(settings.generatedDates || []).includes(todayStr);
         const base = nextSortIndex(kept);
@@ -835,23 +847,44 @@ export function AppProvider({ children }) {
         if (doomed.size || next.rolled.size || next.carried.size || generate
           || settings.lastBlockCarryDate !== todayStr) {
           const nowTs = ts();
-          const batch = writeBatch(db);
           const ref = (name, id) => doc(db, 'users', uid, name, id);
-          doomed.forEach(id => batch.delete(ref('tasks', id)));
-          next.rolled.forEach(id => {
-            if (!doomed.has(id)) batch.update(ref('tasks', id), { assignedDate: todayStr, updatedAt: nowTs });
+          const taskById = new Map(tasks.map(t => [t.id, t]));
+          const blockById = new Map(blocks.map(b => [b.id, b]));
+          // A transaction, for the reasons given at createInstances. Anything that
+          // changed since it was read above is left alone.
+          await runTransaction(db, async tx => {
+            const readDocs = (name, ids) => Promise.all(ids.map(id => tx.get(ref(name, id))));
+            const taskIds = [...new Set([...doomed, ...next.rolled])];
+            const blockIds = [...next.carried];
+            const [settingsNow, taskDocs, blockDocs, found] = await Promise.all([
+              tx.get(ref('settings', 'data')), readDocs('tasks', taskIds), readDocs('scheduledBlocks', blockIds),
+              readDocs('tasks', created.map(t => t.id)),
+            ]);
+            const same = (snap, was, field) => snap.exists()
+              && Boolean(snap.data().completed) === Boolean(was.completed) && snap.data()[field] === was[field];
+            taskIds.forEach((id, i) => {
+              if (!same(taskDocs[i], taskById.get(id), 'assignedDate')) return;
+              if (doomed.has(id)) tx.delete(ref('tasks', id));
+              else tx.update(ref('tasks', id), { assignedDate: todayStr, updatedAt: nowTs });
+            });
+            // Moved rather than copied: a copy would leave two blocks linked to the
+            // same task, and ticking one would not tick the other.
+            blockIds.forEach((id, i) => {
+              if (same(blockDocs[i], blockById.get(id), 'date')) {
+                tx.update(ref('scheduledBlocks', id), { date: todayStr, updatedAt: nowTs });
+              }
+            });
+            const create = generate && !(settingsNow.data()?.generatedDates || []).includes(todayStr);
+            if (create) {
+              created.forEach((t, i) => { if (!found[i].exists()) tx.set(ref('tasks', t.id), t); });
+            }
+            // Stamped together with the moves, so a failure retries the whole
+            // window next time instead of skipping it.
+            tx.set(ref('settings', 'data'), {
+              lastBlockCarryDate: todayStr,
+              ...(create ? { generatedDates: arrayUnion(todayStr) } : {}),
+            }, { merge: true });
           });
-          // Moved rather than copied: a copy would leave two blocks linked to the
-          // same task, and ticking one would not tick the other.
-          next.carried.forEach(id => batch.update(ref('scheduledBlocks', id), { date: todayStr, updatedAt: nowTs }));
-          created.forEach(t => batch.set(ref('tasks', t.id), t));
-          // Stamped in the same batch as the moves, so a failed commit retries the
-          // whole window next time instead of skipping it.
-          batch.set(ref('settings', 'data'), {
-            lastBlockCarryDate: todayStr,
-            ...(generate ? { generatedDates: arrayUnion(todayStr) } : {}),
-          }, { merge: true });
-          await batch.commit();
         }
         doneFor = todayStr;
         if (!cancelled) baseDispatch({ type: 'DAY_READY', date: todayStr });

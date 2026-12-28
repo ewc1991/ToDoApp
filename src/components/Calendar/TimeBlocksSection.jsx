@@ -50,6 +50,15 @@ export function ScheduledBlock({ block, startOffset, onEdit, onMenu, flagged }) 
   // anywhere in it, so on mobile only a dedicated handle starts the drag; the
   // rest of the block stays tappable (edit) and swipeable (scroll) as normal.
   const dragProps = isMobile ? {} : { ...attributes, ...listeners }
+  // Enter and Space open the block, as they do on any button. Left to dnd-kit
+  // they start an invisible keyboard drag, even when pressed on the done circle.
+  if (!isMobile) {
+    dragProps.onKeyDown = (e) => {
+      if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return
+      e.preventDefault()
+      onEdit(block.id)
+    }
+  }
 
   const startMin = timeToMinutes(block.startTime)
   const endMin   = draftEndTime ? timeToMinutes(draftEndTime) : blockEndMinutes(block)

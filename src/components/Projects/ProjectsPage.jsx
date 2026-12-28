@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useCallback } from 'react'
 import { useApp } from '../../store/AppContext.jsx'
-import { childFolders, folderPath, descendantIds } from '../../utils/projectUtils.js'
+import { childFolders, folderPath, descendantIds, parentIdOf } from '../../utils/projectUtils.js'
 import NoteBoard from '../Notes/NoteBoard.jsx'
+import NoteModal from '../Notes/NoteModal.jsx'
 import ContextMenu from '../Popups/ContextMenu.jsx'
 import ConfirmDialog from '../Popups/ConfirmDialog.jsx'
 import FolderList from './FolderList.jsx'
@@ -28,6 +29,8 @@ export default function ProjectsPage() {
   const [editing, setEditing] = useState(null) // { folder?, parentId? } for FolderModal
   const [menu, setMenu] = useState(null)       // { folder, x, y }
   const [deleting, setDeleting] = useState(null)
+  const [noteId, setNoteId] = useState(null)   // the note open for editing
+  const closeNote = useCallback(() => setNoteId(null), [])
   const closeMenu = useCallback(() => setMenu(null), [])
 
   const open = (id) => dispatch({ type: 'OPEN_PROJECT', id })
@@ -59,7 +62,7 @@ export default function ProjectsPage() {
           <button
             type="button"
             className="projects-back"
-            onClick={() => open(current.parentId ?? null)}
+            onClick={() => open(parentIdOf(projects, current))}
             aria-label="Up one folder"
             title="Up one folder"
           >‹</button>
@@ -92,6 +95,7 @@ export default function ProjectsPage() {
           key={current.id}
           notes={folderNotes}
           projectId={current.id}
+          onOpenNote={setNoteId}
           emptyText={subfolders.length ? null : 'This folder is empty. Add a note above, or make a subfolder.'}
         >
           {folders}
@@ -107,6 +111,8 @@ export default function ProjectsPage() {
           )}
         </div>
       )}
+
+      {noteId && <NoteModal noteId={noteId} onClose={closeNote} />}
 
       {menu && (
         <ContextMenu

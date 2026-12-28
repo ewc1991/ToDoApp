@@ -16,7 +16,9 @@ function formatNoteDate(isoStr) {
 // The composer and card grid shared by the Notes tab and every project folder.
 // notes: the notes to show (already filtered to this place). projectId: where a
 // new note is filed (null for the Notes tab). children render above the cards.
-export default function NoteBoard({ notes: shown, projectId = null, emptyText, children }) {
+// onOpenNote: opens a note in the parent instead of here, for a parent that can
+// lose this board (a folder deleted elsewhere) while the note is being edited.
+export default function NoteBoard({ notes: shown, projectId = null, emptyText, onOpenNote, children }) {
   const { dispatch } = useApp()
   const [body, setBody] = useState('')
   const [date, setDate] = useState('')
@@ -72,7 +74,7 @@ export default function NoteBoard({ notes: shown, projectId = null, emptyText, c
   // also open behind the sheet.
   const openNote = (id) => {
     if (longPressed.current) { longPressed.current = false; return }
-    setEditId(id)
+    (onOpenNote ?? setEditId)(id)
   }
 
   useEffect(() => () => clearTimeout(pressTimer.current), [])

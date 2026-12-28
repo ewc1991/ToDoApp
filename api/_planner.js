@@ -8,7 +8,7 @@ import { newTask, newBlock, newNote, withTitleCase, ts } from '../src/utils/reco
 import { toTitleCase, titleCaseNote } from '../src/utils/titleCase.js';
 import { addDays, getDayOfWeek, DAY_NAMES_LONG } from '../src/utils/dateUtils.js';
 import { timeToMinutes, endAfter, isAllDay, blockEndMinutes } from '../src/utils/timeUtils.js';
-import { asOfToday, tasksToRoll, blocksToCarry } from '../src/utils/taskUtils.js';
+import { asOfToday, tasksToRoll, blocksToCarry, movesWithBlock } from '../src/utils/taskUtils.js';
 import { templatesNeedingInstance } from '../src/utils/recurringUtils.js';
 import { dateInZone } from './_digest.js';
 
@@ -33,6 +33,11 @@ async function effectiveDates(user, now) {
   const settings = await user.collection('settings').doc('data').get();
   const from = (settings.exists && settings.data().lastBlockCarryDate) || addDays(today, -1);
   return (block) => (blocksToCarry([block], today, from).length ? today : block.date);
+}
+
+// The same for a task: an overdue one counts as today's.
+async function rollsToToday(user, task, today) {
+  return tasksToRoll([task], await all(user, 'recurringTemplates'), today).length > 0;
 }
 
 const taskView = (t) => ({
@@ -144,7 +149,7 @@ export async function setTaskCompleted(user, { task_id, completed }, now = new D
   const batch = user.firestore.batch();
   // Something overdue is finished today, which is where it was shown.
   const today = dateInZone(now);
-  const rolls = completed && tasksToRoll([task], await all(user, 'recurringTemplates'), today).length > 0;
+  const rolls = completed && await rollsToToday(user, task, today);
   const taskUpdates = { ...updates, ...(rolls ? { assignedDate: today } : {}) };
   const dateOf = await effectiveDates(user, now);
   batch.update(user.collection('tasks').doc(task_id), taskUpdates);
@@ -198,7 +203,8 @@ export async function updateBlock(user, { block_id, title, notes, date, start, e
     ...(title !== undefined ? { title: title.trim() } : {}),
     ...(notes !== undefined ? { notes } : {}),
   };
-  const newDate = date ?? (await effectiveDates(user, now))(block);
+  const shownDate = (await effectiveDates(user, now))(block);
+  const newDate = date ?? shownDate;
   if (newDate !== block.date) changes.date = newDate;
   if (all_day) {
     Object.assign(changes, { allDay: true, startTime: null, endTime: null });
@@ -217,8 +223,12 @@ export async function updateBlock(user, { block_id, title, notes, date, start, e
   // A task due the day its block was on moves with it, as in the app.
   if (updates.date && block.todoTaskId) {
     const ref = user.collection('tasks').doc(block.todoTaskId);
-    const task = await ref.get();
-    if (task.exists && !task.data().recurringTemplateId && task.data().assignedDate === block.date) {
+    const snap = await ref.get();
+    const task = snap.exists ? snap.data() : null;
+    const today = dateInZone(now);
+    const shown = task && { ...task, ...(await rollsToToday(user, task, today) ? { assignedDate: today } : {}) };
+    if (task && (movesWithBlock(shown, shownDate, updates.date, await all(user, 'tasks'))
+      || (!task.recurringTemplateId && task.assignedDate === block.date))) {
       batch.update(ref, { assignedDate: updates.date, updatedAt: ts() });
     }
   }
@@ -237,7 +247,10 @@ export async function setBlockCompleted(user, { block_id, completed }, now = new
     const task = await ref.get();
     // The task may have been deleted since; updating it would fail the batch.
     if (task.exists) {
-      batch.update(ref, updates);
+      // Something overdue is finished today, together with its block.
+      const today = dateInZone(now);
+      const rolls = completed && await rollsToToday(user, task.data(), today);
+      batch.update(ref, { ...updates, ...(rolls ? { assignedDate: today } : {}) });
       if (completed) {
         batch.set(user.collection('settings').doc('data'),
           { lastCompletedTask: { ...task.data(), completed } }, { merge: true });

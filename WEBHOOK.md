@@ -63,6 +63,7 @@ The body can arrive three ways, whichever is easiest for the caller:
 | 401 | missing or wrong secret |
 | 405 | not a POST |
 | 413 | body over 10,000 characters |
+| 429 | more than 30 notes in a minute; wait 60 seconds (`Retry-After`) and send again |
 | 500 | misconfigured env, or the Firestore write failed |
 
 ## iOS Shortcut
@@ -73,7 +74,7 @@ Wire it to *Dictate Text* and you have voice-to-note from the lock screen.
 
 ## Notes on hardening
 
-There's no rate limiting. The secret is the only gate, so if it ever leaks, rotate
-the env var and redeploy — that invalidates every caller at once. If you later
+The endpoint accepts 30 notes a minute, then answers 429. The secret is
+the only real gate, so if it ever leaks, rotate the env var and redeploy — that invalidates every caller at once. If you later
 want per-caller revocation, swap the single secret for a list and log which one
 was used.

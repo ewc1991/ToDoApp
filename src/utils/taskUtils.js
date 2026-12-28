@@ -105,12 +105,23 @@ export const asOfToday = ({ tasks, blocks, templates, todayStr, lastBlockCarryDa
   const rolled = new Set(tasksToRoll(tasks, templates, todayStr).map(t => t.id));
   const carried = new Set(
     blocksToCarry(blocks, todayStr, lastBlockCarryDate || addDays(todayStr, -1)).map(b => b.id));
+  const dated = tasks.map(t => (rolled.has(t.id) ? { ...t, assignedDate: todayStr } : t));
+  // Checked after the roll, so a weekly item missed twice lands on today once.
+  const linked = new Set(blocks.map(b => b.todoTaskId).filter(Boolean));
+  const duplicates = new Set(duplicateRecurringIds(dated, linked));
   return {
-    tasks: tasks.map(t => (rolled.has(t.id) ? { ...t, assignedDate: todayStr } : t)),
+    tasks: dated.filter(t => !duplicates.has(t.id)),
     blocks: blocks.map(b => (carried.has(b.id) ? { ...b, date: todayStr } : b)),
-    rolled, carried,
+    rolled, carried, duplicates,
   };
 };
+
+// Whether a task follows its block from one day to another. Left behind, it
+// would show as unscheduled on the old day. A recurring item stays put if the
+// new day already has its own, or the two would be merged into one.
+export const movesWithBlock = (task, from, to, tasks) =>
+  task.assignedDate === from && !(task.recurringTemplateId && tasks.some(t =>
+    t.id !== task.id && t.recurringTemplateId === task.recurringTemplateId && t.assignedDate === to));
 
 // Unfinished time blocks and all-day items to carry forward to today, keeping
 // their time slot. `fromDate` is the last day a carry ran: anything left

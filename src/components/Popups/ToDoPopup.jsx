@@ -13,7 +13,9 @@ export default function ToDoPopup({ taskId, date, onClose }) {
   const [notes, setNotes] = useState(existing?.notes || '')
   const [assignedDate, setAssignedDate] = useState(existing?.assignedDate || date || '')
   const [priority, setPriority] = useState(isHighPriority(existing) ? 'high' : null)
-  const [initial] = useState({ title, notes, assignedDate: assignedDate || null, priority })
+  // The stored date, not the day filled in for an undated task, so that saving
+  // stores the day shown.
+  const [initial] = useState({ title, notes, assignedDate: existing?.assignedDate || null, priority })
   const titleRef = useRef(null)
   const [confirming, setConfirming] = useState(false)
 

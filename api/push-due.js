@@ -12,6 +12,7 @@
 import webpush from 'web-push';
 import { userDoc, secretMatches } from './_firebase.js';
 import { dateInZone } from './_digest.js';
+import { asOfToday } from '../src/utils/taskUtils.js';
 import {
   minutesNowInZone, activeIncompleteBlocks, upcomingIncompleteBlocks, pushPayloadFor, LOOKAHEAD_MINUTES,
 } from './_push.js';
@@ -39,12 +40,18 @@ export default async function handler(req, res) {
     const dateStr = dateInZone(now);
     const nowMinutes = minutesNowInZone(now);
 
-    const [blocksSnap, subsSnap] = await Promise.all([
+    const [blocksSnap, subsSnap, settings] = await Promise.all([
       user.collection('scheduledBlocks').get(),
       user.collection('pushSubscriptions').get(),
+      user.collection('settings').doc('data').get(),
     ]);
 
-    const blocks = blocksSnap.docs.map(d => d.data());
+    // Unfinished blocks from earlier days count as today's, even before the app
+    // has been opened and has moved them.
+    const { blocks } = asOfToday({
+      tasks: [], templates: [], blocks: blocksSnap.docs.map(d => d.data()), todayStr: dateStr,
+      lastBlockCarryDate: settings.exists ? settings.data().lastBlockCarryDate : null,
+    });
     const due = activeIncompleteBlocks(blocks, dateStr, nowMinutes);
     const upcoming = upcomingIncompleteBlocks(blocks, dateStr, nowMinutes);
     // Late in the evening the lookahead runs into tomorrow — check its early

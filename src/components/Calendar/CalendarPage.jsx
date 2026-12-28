@@ -17,9 +17,13 @@ export default function CalendarPage() {
   // today — so idly browsing last month deposited tasks on today.
   useEffect(() => {
     const d = state.currentPlannerDate
-    if (d && d >= today() && state.dayReady === today() && !state.generatedDates.includes(d)) {
-      dispatch({ type: 'GENERATE_RECURRING_FOR_DATE', dateStr: d })
-    }
+    if (!d || d < today() || state.dayReady !== today() || state.generatedDates.includes(d)) return
+    const generate = () => dispatch({ type: 'GENERATE_RECURRING_FOR_DATE', dateStr: d })
+    generate()
+    // It needs a connection, so keep trying while this day is open.
+    const timer = setInterval(generate, 20000)
+    window.addEventListener('online', generate)
+    return () => { clearInterval(timer); window.removeEventListener('online', generate) }
   }, [state.currentPlannerDate, state.dayReady, state.generatedDates, dispatch])
 
   // A phone has no room for seven columns, so it keeps the day view even when
