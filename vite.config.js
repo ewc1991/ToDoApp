@@ -25,8 +25,8 @@ export default defineConfig({
         name: 'Planner',
         short_name: 'Planner',
         description: 'Daily planner with time blocks and recurring tasks',
-        theme_color: '#0A0C10',
-        background_color: '#0A0C10',
+        theme_color: '#FFFFFF',
+        background_color: '#FFFFFF',
         display: 'standalone',
         start_url: '/',
         icons: [
