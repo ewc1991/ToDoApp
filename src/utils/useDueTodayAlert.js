@@ -8,19 +8,9 @@ const FAVICON_HREF = '/favicon.svg'
 // synchronous and needs no network round trip.
 const BADGED_FAVICON = `data:image/svg+xml,${encodeURIComponent(`
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#E8604A"/>
-      <stop offset="100%" stop-color="#E2AF1C"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="114" fill="url(#bg)"/>
-  <rect x="28" y="28" width="456" height="456" rx="90" fill="none"
-        stroke="rgba(255,255,255,0.18)" stroke-width="3"/>
-  <path d="M126 266 L218 358 L386 154"
-        stroke="white" stroke-width="58"
-        stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-  <circle cx="400" cy="112" r="88" fill="#EF294C" stroke="#fff" stroke-width="16"/>
+  <rect width="512" height="512" fill="#0A0C10"/>
+  <path d="M136 268 L222 354 L382 158" stroke="#FF6B00" stroke-width="60" stroke-linecap="butt" stroke-linejoin="miter" fill="none"/>
+  <circle cx="400" cy="112" r="88" fill="#FF3B5C" stroke="#0A0C10" stroke-width="16"/>
 </svg>
 `)}`
 

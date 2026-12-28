@@ -79,7 +79,7 @@ export default function ProjectsPage() {
               ))}
             </nav>
           )}
-          <span className="notes-toolbar-title projects-title">{current ? current.name : 'Projects'}</span>
+          <span className={`notes-toolbar-title projects-title${current ? ' folder-name' : ''}`}>{current ? current.name : 'Projects'}</span>
         </div>
         <button
           type="button"
