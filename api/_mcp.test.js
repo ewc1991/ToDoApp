@@ -217,6 +217,23 @@ describe('planner operations', () => {
     await expect(planner.deleteTask(user, { task_id: 'a' })).rejects.toThrow(planner.PlannerError)
   })
 
+  it('edits a note by adding to it or replacing it', async () => {
+    const long = 'x'.repeat(3000)
+    const user = fakeUser({ notes: {
+      n: { id: 'n', body: 'Groceries\nmilk', projectId: 'p', createdAt: '2026-01-01' },
+      long: { id: 'long', body: long },
+    } })
+    await planner.updateNote(user, { note_id: 'n', append: 'eggs' })
+    expect(user.data.notes.n).toMatchObject({ body: 'Groceries\nmilk\neggs', projectId: 'p', createdAt: '2026-01-01' })
+    const res = await planner.updateNote(user, { note_id: 'n', body: 'weekly shop\nbread' })
+    expect(res.previous_body).toBe('Groceries\nmilk\neggs')
+    expect(user.data.notes.n.body).toBe('Weekly Shop\nbread')
+    expect((await planner.getNote(user, { note_id: 'long' })).body).toBe(long)
+    for (const bad of [{ note_id: 'n' }, { note_id: 'n', body: 'a', append: 'b' }, { note_id: 'zz', append: 'b' }]) {
+      await expect(planner.updateNote(user, bad)).rejects.toThrow(planner.PlannerError)
+    }
+  })
+
   it('adds and finds notes', async () => {
     const user = fakeUser({ projects: { p: { id: 'p', name: 'Home' } }, notes: {
       old: { id: 'old', body: 'paint colours', projectId: 'p', createdAt: '2026-01-01' },
@@ -280,7 +297,7 @@ describe('MCP endpoint, through a real client', () => {
 
   it('offers the tools, with every delete marked destructive', async () => {
     const { tools } = await withClient(c => c.listTools())
-    expect(tools).toHaveLength(13)
+    expect(tools).toHaveLength(15)
     const deletes = tools.filter(t => t.name.startsWith('delete_'))
     expect(deletes).toHaveLength(3)
     expect(deletes.every(t => t.annotations.destructiveHint && !t.annotations.readOnlyHint)).toBe(true)

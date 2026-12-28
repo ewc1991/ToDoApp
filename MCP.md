@@ -11,7 +11,8 @@ Firestore, so an open app updates live.
 | `list_tasks` | list or search tasks |
 | `add_task`, `update_task`, `set_task_completed` | create, edit, tick off tasks |
 | `add_block`, `update_block`, `set_block_completed` | the same for the calendar |
-| `add_note`, `search_notes` | save and find notes |
+| `add_note`, `search_notes`, `get_note` | save, find and read notes |
+| `update_note` | add to a note, or replace its text |
 | `delete_task`, `delete_block`, `delete_note` | permanently delete one item |
 
 Deletes cannot be undone. Each one takes a single id, and deleting a task also

@@ -5,7 +5,7 @@
 // These follow the same rules as the dispatch wrapper in AppContext; record
 // shapes come from the shared builders in src/utils/records.js.
 import { newTask, newBlock, newNote, withTitleCase, ts } from '../src/utils/records.js';
-import { toTitleCase } from '../src/utils/titleCase.js';
+import { toTitleCase, titleCaseNote } from '../src/utils/titleCase.js';
 import { addDays, getDayOfWeek, DAY_NAMES_LONG } from '../src/utils/dateUtils.js';
 import { timeToMinutes, endAfter, isAllDay, blockEndMinutes } from '../src/utils/timeUtils.js';
 import { blocksToCarry } from '../src/utils/taskUtils.js';
@@ -249,6 +249,26 @@ export async function deleteNote(user, { note_id }) {
   const note = await mustGet(user, 'notes', note_id, 'note');
   await user.collection('notes').doc(note_id).delete();
   return { deleted_note: { id: note.id, body: note.body } };
+}
+
+// The whole note. Search shortens long ones, and rewriting a note from a
+// shortened copy would silently drop the rest of it.
+export async function getNote(user, { note_id }) {
+  const note = await mustGet(user, 'notes', note_id, 'note');
+  return { id: note.id, body: note.body || '', created: note.createdAt };
+}
+
+export async function updateNote(user, { note_id, body, append }) {
+  if ((body === undefined) === (append === undefined)) {
+    throw new PlannerError('Give either body, to replace the whole note, or append, to add to the end.');
+  }
+  const note = await mustGet(user, 'notes', note_id, 'note');
+  const before = note.body || '';
+  const next = body !== undefined ? body.trim() : [before.trimEnd(), append.trim()].filter(Boolean).join('\n');
+  const updates = withTitleCase({ body: next }, 'body', titleCaseNote);
+  await user.collection('notes').doc(note_id).update(updates);
+  // The old text comes back on a rewrite, since the app keeps no history.
+  return { id: note.id, body: updates.body, ...(body !== undefined ? { previous_body: before } : {}) };
 }
 
 const NOTE_PREVIEW = 2000;

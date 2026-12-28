@@ -62,8 +62,14 @@ const TOOLS = [
     'Save a note. The first line acts as its title.',
     { body: z.string().trim().min(1).max(10_000) }],
   ['search_notes', planner.searchNotes, READ,
-    'Search saved notes, newest first. Leave out query for the most recent ones.',
+    'Search saved notes, newest first. Leave out query for the most recent ones. Long notes are shortened and marked truncated; use get_note for the full text.',
     { query: z.string().max(200).optional(), limit: z.number().int().min(1).max(50).optional() }],
+  ['get_note', planner.getNote, READ,
+    'Read the full text of one note.',
+    { note_id: id }],
+  ['update_note', planner.updateNote, EDIT,
+    'Edit an existing note. Use append to add to the end. Use body to replace the whole note: read it with get_note first and send back everything that should stay. Give one or the other.',
+    { note_id: id, body: z.string().trim().min(1).max(50_000).optional(), append: z.string().trim().min(1).max(10_000).optional() }, { idempotentHint: false }],
   ['delete_task', planner.deleteTask, EDIT,
     'Permanently delete one task and any time blocks made from it. Only when the user asks to delete it; use set_task_completed for finished tasks.',
     { task_id: id }],
@@ -79,7 +85,8 @@ export function buildServer(getUser = userDoc) {
   const server = new McpServer({ name: 'planner', title: 'Planner', version: '1.0.0' }, {
     instructions: `The user's personal daily planner: tasks, calendar blocks and notes. All dates and times are in ${TIME_ZONE}. Call get_schedule to learn today's date before working out words like "tomorrow". Deleting cannot be undone: delete only what the user asked to delete, and if more than one item could match, ask which one first.`,
   });
-  for (const [name, run, annotations, description, inputSchema] of TOOLS) {
+  for (const [name, run, hints, description, inputSchema, extraHints] of TOOLS) {
+    const annotations = { ...hints, ...extraHints };
     server.registerTool(name, { description, inputSchema, annotations }, async (args) => {
       try {
         const result = await run(getUser(), args);
