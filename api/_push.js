@@ -1,8 +1,8 @@
 // Pure helpers for deciding which scheduled blocks are "active right now" and
-// building the push payload. Kept free of Firestore and web-push, same split
-// as _digest.js, so this can be tested directly.
+// building the push payload. Kept free of Firestore and web-push so this can
+// be tested directly.
 import { timeToMinutes, blockEndMinutes, isAllDay, formatTime } from '../src/utils/timeUtils.js';
-import { TIME_ZONE } from './_digest.js';
+import { TIME_ZONE } from './_time.js';
 
 // Minutes since midnight in the given zone. hourCycle: 'h23' is deliberate —
 // some ICU builds return "24" instead of "00" at midnight with hour12: false,
@@ -18,7 +18,7 @@ export function minutesNowInZone(now = new Date(), timeZone = TIME_ZONE) {
 
 // Timed, incomplete blocks on the given date whose window contains the given
 // minute. All-day items have no clock to be "in progress" against, so they
-// never page here — they are already covered by the morning digest.
+// never page here.
 export function activeIncompleteBlocks(blocks, dateStr, nowMinutes) {
   return blocks.filter(b =>
     b.date === dateStr && !b.completed && !isAllDay(b) &&

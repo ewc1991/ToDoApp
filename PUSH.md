@@ -33,8 +33,8 @@ npx web-push generate-vapid-keys --json
 | `VAPID_SUBJECT` | `mailto:you@example.com` | same — required by the push spec, some services use it to contact you if a deployment misbehaves |
 | `VITE_VAPID_PUBLIC_KEY` | same value as `VAPID_PUBLIC_KEY` | same — this one is `VITE_`-prefixed because the browser needs it too, to open the subscription |
 
-(`CRON_SECRET` and `FIREBASE_SERVICE_ACCOUNT` already exist for the digest —
-`push-due` reuses both.)
+`push-due` also needs `CRON_SECRET` (any long random string; the scheduler sends
+it) and the webhook's `FIREBASE_SERVICE_ACCOUNT` and `NOTES_USER_UID`.
 
 **3. Schedule it** — see `CRON.md`. This app calls every scheduled route from
 cron-job.org rather than Vercel Cron, so `/api/push-due` needs a job there set
@@ -66,8 +66,7 @@ actually sending anything.
   replaces the last instead of piling up a stack by the end of the day.
 - Tapping it focuses an already-open tab if there is one, otherwise opens a
   new one.
-- All-day items never nudge — they have no clock to be "in progress" against,
-  and already show up in the morning digest.
+- All-day items never nudge — they have no clock to be "in progress" against.
 - A subscription the push service reports as gone (device uninstalled the
   app, cleared site data, etc.) is deleted from Firestore automatically on
   the next run that tries it.

@@ -10,7 +10,7 @@ import { addDays, getDayOfWeek, DAY_NAMES_LONG } from '../src/utils/dateUtils.js
 import { timeToMinutes, endAfter, isAllDay, blockEndMinutes } from '../src/utils/timeUtils.js';
 import { asOfToday, tasksToRoll, blocksToCarry, movesWithBlock } from '../src/utils/taskUtils.js';
 import { templatesNeedingInstance } from '../src/utils/recurringUtils.js';
-import { dateInZone } from './_digest.js';
+import { dateInZone } from './_time.js';
 
 // A mistake the caller can fix. Its message is shown to Claude; anything else
 // that throws is logged and reported only as a generic failure.

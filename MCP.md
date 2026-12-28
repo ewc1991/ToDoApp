@@ -19,7 +19,7 @@ Deletes cannot be undone. Each one takes a single id, and deleting a task also
 deletes its time blocks, as in the app. To be asked every time, set the delete
 tools to need approval in the connector's settings.
 
-Times are in `America/New_York` (`TIME_ZONE` in `api/_digest.js`).
+Times are in `America/New_York` (`TIME_ZONE` in `api/_time.js`).
 
 Recurring tasks are created by the app when a day is opened. Until then
 `get_schedule` lists their titles, but Claude cannot tick them off.

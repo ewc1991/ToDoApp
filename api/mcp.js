@@ -10,7 +10,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { userDoc, secretMatches } from './_firebase.js';
-import { TIME_ZONE } from './_digest.js';
+import { TIME_ZONE } from './_time.js';
 import * as planner from './_planner.js';
 
 const isRealDate = (s) => {

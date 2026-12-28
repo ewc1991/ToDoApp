@@ -6,12 +6,12 @@
 // not Vercel Cron, since the Hobby plan caps Vercel's own crons at once a
 // day).
 //
-// Env (alongside the digest's CRON_SECRET and FIREBASE_SERVICE_ACCOUNT):
+// Env (alongside CRON_SECRET, FIREBASE_SERVICE_ACCOUNT and NOTES_USER_UID):
 //   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY   from `npx web-push generate-vapid-keys`
 //   VAPID_SUBJECT                          a mailto: address or site URL — required by the push spec
 import webpush from 'web-push';
 import { userDoc, secretMatches } from './_firebase.js';
-import { dateInZone } from './_digest.js';
+import { dateInZone } from './_time.js';
 import { asOfToday } from '../src/utils/taskUtils.js';
 import {
   minutesNowInZone, activeIncompleteBlocks, upcomingIncompleteBlocks, pushPayloadFor, LOOKAHEAD_MINUTES,
