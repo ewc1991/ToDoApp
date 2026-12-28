@@ -2,6 +2,7 @@
 // MCP server (api/_planner.js), so something added through Claude is
 // indistinguishable from something typed into the app.
 import { toTitleCase, titleCaseNote } from './titleCase.js';
+import { instanceId } from './recurringUtils.js';
 
 export const genId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 export const ts = () => new Date().toISOString();
@@ -20,6 +21,14 @@ export const newTask = (fields, tasks) => ({
   createdAt: ts(), updatedAt: ts(),
 });
 
+// One occurrence of a recurring template.
+export const newInstance = (template, dateStr, sortIndex) => ({
+  id: instanceId(template.id, dateStr), title: template.title, notes: template.notes || '',
+  completed: false, assignedDate: dateStr, recurringTemplateId: template.id,
+  priority: null, sortIndex,
+  createdAt: ts(), updatedAt: ts(),
+});
+
 // An all-day block gets explicit nulls for its times: Firestore rejects
 // undefined, and a stray clock value would put it back on the grid.
 export const newBlock = (fields) => {
@@ -33,6 +42,11 @@ export const newBlock = (fields) => {
     createdAt: ts(), updatedAt: ts(),
   };
 };
+
+// The fields that differ from what a form opened with. Saving only these keeps
+// a change made elsewhere while the form was open.
+export const changedFields = (initial, current) =>
+  Object.fromEntries(Object.entries(current).filter(([k, v]) => v !== initial[k]));
 
 export const newNote = (fields) => ({
   id: genId(), body: titleCaseNote(fields.body || ''),

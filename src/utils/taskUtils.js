@@ -1,3 +1,6 @@
+import { ROLLOVER_TYPES } from './recurringUtils.js';
+import { addDays } from './dateUtils.js';
+
 // Pair each still-existing dragged id with the position it should occupy.
 //
 // Reordering only rewrites the sortIndex values already occupied by the dragged
@@ -86,6 +89,27 @@ export const dueTodayTasks = (tasks, scheduledBlocks, dateStr) => {
   return tasks.filter(t =>
     t.assignedDate === dateStr && !t.completed && !t.recurringTemplateId && !scheduledTaskIds.has(t.id)
   );
+};
+
+// Unfinished dated tasks that move to today when a new day starts. An instance
+// whose template is missing is left alone rather than guessed at.
+export const tasksToRoll = (tasks, templates, todayStr) => {
+  const typeOf = new Map(templates.map(t => [t.id, t.recurrenceType]));
+  return tasks.filter(t => t.assignedDate && t.assignedDate < todayStr && !t.completed
+    && (!t.recurringTemplateId || ROLLOVER_TYPES.has(typeOf.get(t.recurringTemplateId))));
+};
+
+// Tasks and blocks as they will look once the app has started the day. The
+// server uses this to describe today before the app has been opened.
+export const asOfToday = ({ tasks, blocks, templates, todayStr, lastBlockCarryDate }) => {
+  const rolled = new Set(tasksToRoll(tasks, templates, todayStr).map(t => t.id));
+  const carried = new Set(
+    blocksToCarry(blocks, todayStr, lastBlockCarryDate || addDays(todayStr, -1)).map(b => b.id));
+  return {
+    tasks: tasks.map(t => (rolled.has(t.id) ? { ...t, assignedDate: todayStr } : t)),
+    blocks: blocks.map(b => (carried.has(b.id) ? { ...b, date: todayStr } : b)),
+    rolled, carried,
+  };
 };
 
 // Unfinished time blocks and all-day items to carry forward to today, keeping

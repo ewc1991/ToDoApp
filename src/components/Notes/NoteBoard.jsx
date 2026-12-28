@@ -28,10 +28,6 @@ export default function NoteBoard({ notes: shown, projectId = null, emptyText, c
   const touching = useRef(false)
   const bodyRef = useRef(null)
 
-  const { recording, toggle: toggleSpeech, error: speechError } = useSpeechInput(
-    text => setBody(prev => appendTranscript(prev, text))
-  )
-
   const notes = useMemo(() =>
     [...shown].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)),
     [shown]
@@ -81,7 +77,7 @@ export default function NoteBoard({ notes: shown, projectId = null, emptyText, c
 
   useEffect(() => () => clearTimeout(pressTimer.current), [])
 
-  const handleAdd = () => {
+  const add = () => {
     const trimmed = body.trim()
     if (!trimmed) return
     if (date) {
@@ -93,6 +89,14 @@ export default function NoteBoard({ notes: shown, projectId = null, emptyText, c
     setDate('')
     bodyRef.current?.focus()
   }
+
+  const { recording, toggle: toggleSpeech, finish: finishSpeech, error: speechError } = useSpeechInput(
+    text => setBody(prev => appendTranscript(prev, text)),
+    () => add()
+  )
+
+  // Waits for the last dictated words before saving.
+  const handleAdd = () => finishSpeech()
 
   const handleKey = (e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {

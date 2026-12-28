@@ -439,3 +439,24 @@ describe('inline style attributes', () => {
     expect(html).toContain('max-width:600px')
   })
 })
+
+describe('before the app has been opened for the day', () => {
+  const task = (id, extra) => ({ id, title: id, completed: false, sortIndex: 0, ...extra })
+  const block = (id, date, extra) => ({ id, title: id, date, startTime: '09:00', endTime: '10:00', completed: false, ...extra })
+  it('includes overdue tasks, older leftovers, and tasks whose block is another day', () => {
+    const d = buildDigest({
+      dateStr: '2026-03-10', lastBlockCarryDate: '2026-03-07',
+      tasks: [task('late', { assignedDate: '2026-03-08', priority: 'high' }), task('due', { assignedDate: '2026-03-10' }), task('timed', { assignedDate: '2026-03-08' })],
+      blocks: [block('b1', '2026-03-13', { todoTaskId: 'due' }), block('b2', '2026-03-08', { todoTaskId: 'timed' }), block('ancient', '2026-03-01')],
+    })
+    expect(d.highPriority.map(t => t.id)).toEqual(['late'])
+    expect(d.dueToday.map(t => t.id)).toEqual(['due'])
+    expect(d.yesterday.map(b => b.id)).toEqual(['b2'])
+    expect(renderText(d)).toContain('LEFT FROM EARLIER DAYS')
+  })
+  it('does not list a recurring item deleted from a day already opened', () => {
+    const templates = [{ id: 'g', title: 'Gym', recurrenceType: 'daily' }]
+    expect(buildDigest({ dateStr: '2026-03-10', templates, generatedDates: ['2026-03-10'] }).dueToday).toEqual([])
+    expect(buildDigest({ dateStr: '2026-03-10', templates }).dueToday).toHaveLength(1)
+  })
+})

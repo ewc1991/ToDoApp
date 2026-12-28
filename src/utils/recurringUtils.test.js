@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { shouldRecurOnDate, templatesNeedingInstance } from './recurringUtils.js'
+import { shouldRecurOnDate, templatesNeedingInstance, templateEditPlan } from './recurringUtils.js'
 
 // Reference calendar — March 2026 starts on a Sunday:
 //   Sun  1  8 15 22 29
@@ -200,7 +200,61 @@ describe('custom intervals with no start date', () => {
   })
 })
 
+describe('short months', () => {
+  const on = (t, y) => Array.from({ length: 12 }, (_, m) => new Date(y, m + 1, 0).getDate())
+    .map((last, m) => `${y}-${String(m + 1).padStart(2, '0')}-${last}`)
+    .filter(d => shouldRecurOnDate(t, d)).length
+  it('uses the last day when the month has no such day', () => {
+    expect(on({ recurrenceType: 'monthly', dayOfMonth: 31 }, 2027)).toBe(12)
+    expect(shouldRecurOnDate({ recurrenceType: 'monthly', dayOfMonth: 30 }, '2027-02-28')).toBe(true)
+    expect(shouldRecurOnDate({ recurrenceType: 'monthly', dayOfMonth: 30 }, '2028-02-28')).toBe(false)
+    expect(shouldRecurOnDate({ recurrenceType: 'monthly', dayOfMonth: 30 }, '2027-01-31')).toBe(false)
+    expect(shouldRecurOnDate({ recurrenceType: 'custom', customUnit: 'months', customInterval: 6, dayOfMonth: 31, startDate: '2026-08-31' }, '2027-02-28')).toBe(true)
+  })
+})
+
+describe('anchorOf', () => {
+  it('prefers the local day over the UTC creation time', () => {
+    const t = { recurrenceType: 'biweekly', dayOfWeek: 0, createdAt: '2026-03-09T00:30:00Z', anchorDate: '2026-03-08' }
+    expect(shouldRecurOnDate(t, '2026-03-08')).toBe(true)
+    expect(shouldRecurOnDate(t, '2026-03-15')).toBe(false)
+  })
+})
+
+describe('templateEditPlan', () => {
+  const T = '2026-03-10' // Tuesday
+  const weekly = (dayOfWeek, extra) => ({ id: 'w', title: 'Bins', notes: '', recurrenceType: 'weekly', dayOfWeek, ...extra })
+  const inst = (id, assignedDate, extra) => ({ id, title: 'Bins', notes: '', completed: false, assignedDate, recurringTemplateId: 'w', ...extra })
+  const plan = (before, after, tasks, generatedDates = [], linked = []) =>
+    templateEditPlan({ before, after, tasks, generatedDates, linkedTaskIds: new Set(linked), todayStr: T })
+
+  it('moves the schedule on days already opened', () => {
+    const r = plan(weekly(1), weekly(2), [inst('m', '2026-03-16'), inst('done', '2026-03-09', { completed: true })],
+      ['2026-03-09', T, '2026-03-16', '2026-03-17'])
+    expect(r).toEqual({ removeIds: ['m'], renameIds: [], addDates: [T, '2026-03-17'] })
+  })
+  it('does not bring back a deleted instance when the schedule is unchanged', () => {
+    expect(plan(weekly(2), weekly(2, { title: 'Rubbish' }), [], [T]).addDates).toEqual([])
+  })
+  it('keeps instances that were rolled forward or have a time block', () => {
+    expect(plan(weekly(1), weekly(3), [inst('rolled', T), inst('linked', '2026-03-16')], [], ['linked']).removeIds).toEqual([])
+  })
+  it('drops missed days when a daily item starts rolling forward', () => {
+    const daily = { id: 'w', title: 'Bins', notes: '', recurrenceType: 'daily' }
+    expect(plan(daily, weekly(5), [inst('a', '2026-03-05'), inst('b', '2026-03-06')]).removeIds).toEqual(['a', 'b'])
+  })
+  it('renames only instances not edited by hand', () => {
+    expect(plan(weekly(2), weekly(2, { title: 'Rubbish' }), [inst('a', T), inst('b', '2026-03-17', { title: 'Bins!' })]).renameIds)
+      .toEqual(['a'])
+  })
+})
+
 describe('templatesNeedingInstance', () => {
+  it('does not remake an instance that was moved to another day', () => {
+    const t = { id: 'd', recurrenceType: 'daily' }
+    expect(templatesNeedingInstance([t], [{ id: 'd_2026-03-10', recurringTemplateId: 'd', assignedDate: '2026-03-12' }], '2026-03-10')).toEqual([])
+  })
+
   const daily = { id: 'a', recurrenceType: 'daily' }
   const mondays = { id: 'b', recurrenceType: 'weekly', dayOfWeek: 1 }
 

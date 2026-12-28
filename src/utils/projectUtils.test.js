@@ -65,3 +65,11 @@ describe('nextFolderIndex', () => {
     expect(nextFolderIndex(tree, 'specs')).toBe(0);
   });
 });
+
+describe('folders moved into each other', () => {
+  it('stay reachable, each exactly once', () => {
+    const loop = [{ id: 'a', name: 'A', parentId: 'b' }, { id: 'b', name: 'B', parentId: 'a' }, { id: 'c', name: 'C', parentId: 'b' }]
+    expect(childFolders(loop).map(p => p.id)).toEqual(['a'])
+    expect(folderOptions(loop).map(o => o.id)).toEqual(['a', 'b', 'c'])
+  })
+})

@@ -8,8 +8,8 @@ import { newTask, newBlock, newNote, withTitleCase, ts } from '../src/utils/reco
 import { toTitleCase, titleCaseNote } from '../src/utils/titleCase.js';
 import { addDays, getDayOfWeek, DAY_NAMES_LONG } from '../src/utils/dateUtils.js';
 import { timeToMinutes, endAfter, isAllDay, blockEndMinutes } from '../src/utils/timeUtils.js';
-import { blocksToCarry } from '../src/utils/taskUtils.js';
-import { templatesNeedingInstance, ROLLOVER_TYPES } from '../src/utils/recurringUtils.js';
+import { asOfToday, tasksToRoll, blocksToCarry } from '../src/utils/taskUtils.js';
+import { templatesNeedingInstance } from '../src/utils/recurringUtils.js';
 import { dateInZone } from './_digest.js';
 
 // A mistake the caller can fix. Its message is shown to Claude; anything else
@@ -23,6 +23,16 @@ async function mustGet(user, name, id, label) {
   const snap = await user.collection(name).doc(id).get();
   if (!snap.exists) throw new PlannerError(`No ${label} with id "${id}". List them again to get current ids.`);
   return snap.data();
+}
+
+// Until the app is opened each day, unfinished blocks from earlier are still
+// stored under their old date but shown as today's. The write tools have to agree
+// with what was shown. Returns the date a block counts as being on.
+async function effectiveDates(user, now) {
+  const today = dateInZone(now);
+  const settings = await user.collection('settings').doc('data').get();
+  const from = (settings.exists && settings.data().lastBlockCarryDate) || addDays(today, -1);
+  return (block) => (blocksToCarry([block], today, from).length ? today : block.date);
 }
 
 const taskView = (t) => ({
@@ -60,13 +70,12 @@ export async function getSchedule(user, { start_date, days = 1 } = {}, now = new
   // Until then they still carry an old date, so show them where the app is
   // about to put them. Nothing is written here: the app stays the only thing
   // that moves items or creates recurring ones, or both could do it at once.
-  const lastCarry = settings.exists ? settings.data().lastBlockCarryDate : null;
-  const carried = new Set(blocksToCarry(storedBlocks, today, lastCarry || addDays(today, -1)).map(b => b.id));
-  const blocks = storedBlocks.map(b => (carried.has(b.id) ? { ...b, date: today } : b));
-  const typeOf = new Map(templates.map(t => [t.id, t.recurrenceType]));
-  const rolls = (t) => t.assignedDate && t.assignedDate < today && !t.completed
-    && (!t.recurringTemplateId || ROLLOVER_TYPES.has(typeOf.get(t.recurringTemplateId)));
-  const dated = tasks.map(t => (rolls(t) ? { ...t, assignedDate: today } : t));
+  const saved = settings.exists ? settings.data() : {};
+  const { tasks: dated, blocks } = asOfToday({
+    tasks, blocks: storedBlocks, templates, todayStr: today, lastBlockCarryDate: saved.lastBlockCarryDate,
+  });
+  // A day already opened has all it will get; anything missing was deleted.
+  const generated = new Set(saved.generatedDates || []);
 
   const result = [];
   for (let i = 0; i < days; i++) {
@@ -74,7 +83,7 @@ export async function getSchedule(user, { start_date, days = 1 } = {}, now = new
     const onDay = blocks.filter(b => b.date === date).sort(byClock);
     // A task given a time is represented by its block, not listed twice.
     const promoted = new Set(onDay.filter(b => b.todoTaskId).map(b => b.todoTaskId));
-    const pending = date >= today ? templatesNeedingInstance(templates, tasks, date) : [];
+    const pending = date >= today && !generated.has(date) ? templatesNeedingInstance(templates, dated, date) : [];
     result.push({
       date,
       weekday: DAY_NAMES_LONG[getDayOfWeek(date)],
@@ -120,23 +129,30 @@ export async function updateTask(user, { task_id, title, notes, date, high_prior
   };
   if (!Object.keys(changes).length) throw new PlannerError('Nothing to change was given.');
   const task = await mustGet(user, 'tasks', task_id, 'task');
+  // A recurring item with no date appears on no page; make it an ordinary to-do.
+  if (task.recurringTemplateId && date === null) changes.recurringTemplateId = null;
   const updates = withTitleCase(changes, 'title', toTitleCase);
   await user.collection('tasks').doc(task_id).update(updates);
   return taskView({ ...task, ...updates });
 }
 
 // Sets the state rather than flipping it, so a retried call cannot undo itself.
-export async function setTaskCompleted(user, { task_id, completed }) {
+export async function setTaskCompleted(user, { task_id, completed }, now = new Date()) {
   const task = await mustGet(user, 'tasks', task_id, 'task');
   const linked = await user.collection('scheduledBlocks').where('todoTaskId', '==', task_id).get();
   const updates = { completed, updatedAt: ts() };
   const batch = user.firestore.batch();
-  batch.update(user.collection('tasks').doc(task_id), updates);
-  linked.docs.forEach(d => batch.update(d.ref, updates));
+  // Something overdue is finished today, which is where it was shown.
+  const today = dateInZone(now);
+  const rolls = completed && tasksToRoll([task], await all(user, 'recurringTemplates'), today).length > 0;
+  const taskUpdates = { ...updates, ...(rolls ? { assignedDate: today } : {}) };
+  const dateOf = await effectiveDates(user, now);
+  batch.update(user.collection('tasks').doc(task_id), taskUpdates);
+  linked.docs.forEach(d => batch.update(d.ref, { ...updates, date: dateOf(d.data()) }));
   batch.set(user.collection('settings').doc('data'),
     { lastCompletedTask: completed ? { ...task, completed } : null }, { merge: true });
   await batch.commit();
-  return taskView({ ...task, ...updates });
+  return taskView({ ...task, ...taskUpdates });
 }
 
 function checkTimes(start, end) {
@@ -145,7 +161,7 @@ function checkTimes(start, end) {
   }
 }
 
-export async function addBlock(user, { title, task_id, date, start, end, all_day = false, notes }) {
+export async function addBlock(user, { title, task_id, date, start, end, all_day = false, notes }, now = new Date()) {
   if (!all_day && !start) throw new PlannerError('Give a start time, or set all_day to true.');
   if (all_day && (start || end)) throw new PlannerError('An all-day item cannot have a start or end time.');
   if (!title?.trim() && !task_id) throw new PlannerError('Give a title, or the task_id of a task to schedule.');
@@ -157,7 +173,8 @@ export async function addBlock(user, { title, task_id, date, start, end, all_day
   if (task) {
     // Two blocks for one task on one day would show it twice.
     const linked = await user.collection('scheduledBlocks').where('todoTaskId', '==', task_id).get();
-    const same = docsOf(linked).find(b => b.date === date);
+    const dateOf = await effectiveDates(user, now);
+    const same = docsOf(linked).find(b => dateOf(b) === date);
     if (same) throw new PlannerError(`That task is already on ${date} as block "${same.id}". Use update_block to move it.`);
   }
 
@@ -170,7 +187,7 @@ export async function addBlock(user, { title, task_id, date, start, end, all_day
   return blockView(block);
 }
 
-export async function updateBlock(user, { block_id, title, notes, date, start, end, all_day }) {
+export async function updateBlock(user, { block_id, title, notes, date, start, end, all_day }, now = new Date()) {
   if ([title, notes, date, start, end, all_day].every(v => v === undefined)) {
     throw new PlannerError('Nothing to change was given.');
   }
@@ -180,8 +197,9 @@ export async function updateBlock(user, { block_id, title, notes, date, start, e
   const changes = {
     ...(title !== undefined ? { title: title.trim() } : {}),
     ...(notes !== undefined ? { notes } : {}),
-    ...(date !== undefined ? { date } : {}),
   };
+  const newDate = date ?? (await effectiveDates(user, now))(block);
+  if (newDate !== block.date) changes.date = newDate;
   if (all_day) {
     Object.assign(changes, { allDay: true, startTime: null, endTime: null });
   } else if (start || end || (all_day === false && isAllDay(block))) {
@@ -194,15 +212,26 @@ export async function updateBlock(user, { block_id, title, notes, date, start, e
     Object.assign(changes, { allDay: false, startTime, endTime });
   }
   const updates = withTitleCase(changes, 'title', toTitleCase);
-  await user.collection('scheduledBlocks').doc(block_id).update(updates);
+  const batch = user.firestore.batch();
+  batch.update(user.collection('scheduledBlocks').doc(block_id), updates);
+  // A task due the day its block was on moves with it, as in the app.
+  if (updates.date && block.todoTaskId) {
+    const ref = user.collection('tasks').doc(block.todoTaskId);
+    const task = await ref.get();
+    if (task.exists && !task.data().recurringTemplateId && task.data().assignedDate === block.date) {
+      batch.update(ref, { assignedDate: updates.date, updatedAt: ts() });
+    }
+  }
+  await batch.commit();
   return blockView({ ...block, ...updates });
 }
 
-export async function setBlockCompleted(user, { block_id, completed }) {
+export async function setBlockCompleted(user, { block_id, completed }, now = new Date()) {
   const block = await mustGet(user, 'scheduledBlocks', block_id, 'block');
   const updates = { completed, updatedAt: ts() };
   const batch = user.firestore.batch();
-  batch.update(user.collection('scheduledBlocks').doc(block_id), updates);
+  const date = (await effectiveDates(user, now))(block);
+  batch.update(user.collection('scheduledBlocks').doc(block_id), { ...updates, date });
   if (block.todoTaskId) {
     const ref = user.collection('tasks').doc(block.todoTaskId);
     const task = await ref.get();
@@ -216,7 +245,7 @@ export async function setBlockCompleted(user, { block_id, completed }) {
     }
   }
   await batch.commit();
-  return blockView({ ...block, ...updates });
+  return blockView({ ...block, ...updates, date });
 }
 
 export async function addNote(user, { body }) {
@@ -262,13 +291,20 @@ export async function updateNote(user, { note_id, body, append }) {
   if ((body === undefined) === (append === undefined)) {
     throw new PlannerError('Give either body, to replace the whole note, or append, to add to the end.');
   }
-  const note = await mustGet(user, 'notes', note_id, 'note');
-  const before = note.body || '';
-  const next = body !== undefined ? body.trim() : [before.trimEnd(), append.trim()].filter(Boolean).join('\n');
-  const updates = withTitleCase({ body: next }, 'body', titleCaseNote);
-  await user.collection('notes').doc(note_id).update(updates);
-  // The old text comes back on a rewrite, since the app keeps no history.
-  return { id: note.id, body: updates.body, ...(body !== undefined ? { previous_body: before } : {}) };
+  // In a transaction: two additions at once would otherwise each start from the
+  // same text, and the second would erase the first.
+  return user.firestore.runTransaction(async (tx) => {
+    const ref = user.collection('notes').doc(note_id);
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new PlannerError(`No note with id "${note_id}". List them again to get current ids.`);
+    const note = snap.data();
+    const before = note.body || '';
+    const next = body !== undefined ? body.trim() : [before.trimEnd(), append.trim()].filter(Boolean).join('\n');
+    const updates = withTitleCase({ body: next }, 'body', titleCaseNote);
+    tx.update(ref, updates);
+    // The old text comes back on a rewrite, since the app keeps no history.
+    return { id: note.id, body: updates.body, ...(body !== undefined ? { previous_body: before } : {}) };
+  });
 }
 
 const NOTE_PREVIEW = 2000;

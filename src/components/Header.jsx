@@ -4,6 +4,7 @@ import ConfirmDialog from './Popups/ConfirmDialog.jsx'
 import { useApp } from '../store/AppContext.jsx'
 import { useAuth } from '../store/AuthContext.jsx'
 import { db } from '../firebase'
+import { hardRefresh, shouldResubscribe, clearResubscribe } from '../utils/hardRefresh.js'
 import { pushSupported, subscribeToPush, subscriptionDocId } from '../utils/push.js'
 
 const TABS = [
@@ -34,16 +35,15 @@ function formatClock(date) {
   return { date: `${mm}/${dd}/${yy}`, time: `${h12}:${min} ${ampm}` }
 }
 
-async function hardRefresh() {
-  if ('serviceWorker' in navigator) {
-    const regs = await navigator.serviceWorker.getRegistrations()
-    await Promise.all(regs.map(r => r.unregister()))
-  }
-  if ('caches' in window) {
-    const keys = await caches.keys()
-    await Promise.all(keys.map(k => caches.delete(k)))
-  }
-  window.location.reload()
+// Subscribes this device to push and saves the subscription. False if unavailable.
+async function savePushSubscription(uid) {
+  const subscription = await subscribeToPush()
+  if (!subscription) return false
+  await setDoc(
+    doc(db, 'users', uid, 'pushSubscriptions', subscriptionDocId(subscription.endpoint)),
+    { ...subscription, createdAt: new Date().toISOString() }
+  )
+  return true
 }
 
 export default function Header() {
@@ -83,13 +83,22 @@ export default function Header() {
   // no subscription. Checked once per mount; enableNotifications() flips it
   // locally on success so the button hides immediately, no reload needed.
   const [pushSubscribed, setPushSubscribed] = useState(false)
+  const uid = user?.uid
   useEffect(() => {
     if (!pushSupported()) return
     navigator.serviceWorker.ready
       .then(reg => reg.pushManager.getSubscription())
-      .then(sub => setPushSubscribed(!!sub))
+      .then(async sub => {
+        // Refresh App cancelled it; put it back without being asked again.
+        if (!sub && uid && shouldResubscribe() && Notification.permission === 'granted') {
+          setPushSubscribed(await savePushSubscription(uid))
+          clearResubscribe()
+          return
+        }
+        setPushSubscribed(!!sub)
+      })
       .catch(() => {})
-  }, [])
+  }, [uid])
 
   const canEnableNotifications =
     notifPerm !== 'denied' && !pushSubscribed && ('setAppBadge' in navigator || pushSupported())
@@ -101,13 +110,7 @@ export default function Header() {
     setNotifPerm(perm)
     if (perm !== 'granted' || !pushSupported() || !user) return
     try {
-      const subscription = await subscribeToPush()
-      if (!subscription) return
-      await setDoc(
-        doc(db, 'users', user.uid, 'pushSubscriptions', subscriptionDocId(subscription.endpoint)),
-        { ...subscription, createdAt: new Date().toISOString() }
-      )
-      setPushSubscribed(true)
+      if (await savePushSubscription(user.uid)) setPushSubscribed(true)
     } catch (err) {
       console.error('Push subscription failed:', err)
     }

@@ -31,18 +31,21 @@ export default async function handler(req, res) {
     const user = userDoc();
     const stateRef = user.collection('settings').doc('digest');
 
-    const [tasks, blocks, templates, notes, state] = await Promise.all([
+    const [tasks, blocks, templates, notes, state, settings] = await Promise.all([
       user.collection('tasks').get().then(docsOf),
       user.collection('scheduledBlocks').get().then(docsOf),
       user.collection('recurringTemplates').get().then(docsOf),
       user.collection('notes').get().then(docsOf),
       stateRef.get(),
+      user.collection('settings').doc('data').get(),
     ]);
 
     const now = new Date();
     const digest = buildDigest({
       dateStr: dateInZone(now),
       tasks, blocks, templates, notes,
+      lastBlockCarryDate: settings.exists ? settings.data().lastBlockCarryDate : null,
+      generatedDates: settings.exists ? settings.data().generatedDates : [],
       lastSentAt: state.exists ? state.data().lastSentAt : null,
       now,
     });

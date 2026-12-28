@@ -4,6 +4,7 @@ import ConfirmDialog from './ConfirmDialog.jsx'
 import MicIcon from '../MicIcon.jsx'
 import { useApp } from '../../store/AppContext.jsx'
 import { getNearestHalfHour, endAfter, minutesToTime, timeToMinutes, blockEndMinutes, isAllDay, LAST_MINUTE } from '../../utils/timeUtils.js'
+import { changedFields } from '../../utils/records.js'
 import { useSpeechInput, appendTranscript } from '../../utils/useSpeechInput.js'
 
 export default function SchedulerPopup({ date, blockId, prefill, onClose }) {
@@ -24,12 +25,14 @@ export default function SchedulerPopup({ date, blockId, prefill, onClose }) {
   const [startTime, setStartTime] = useState(defaultStart)
   const [endTime, setEndTime] = useState(defaultEnd)
   const [blockDate, setBlockDate] = useState(existing?.date || date)
+  const [initial] = useState({ title, notes, date: blockDate })
+  const [initialWhen] = useState({ allDay, startTime, endTime })
   const titleRef = useRef(null)
   const [confirming, setConfirming] = useState(false)
 
-  const { recording, toggle: toggleRecording, error: speechError } = useSpeechInput(
-    text => setTitle(prev => appendTranscript(prev, text))
-  )
+  // Deleted somewhere else (another device, or Claude) while open here.
+  const gone = Boolean(blockId) && !existing
+  useEffect(() => { if (gone) onClose() }, [gone, onClose])
 
   useEffect(() => { setTimeout(() => titleRef.current?.focus(), 50) }, [])
 
@@ -45,25 +48,29 @@ export default function SchedulerPopup({ date, blockId, prefill, onClose }) {
     setEndTime(val ? endAfter(val, 30) : '')
   }
 
-  const handleSave = () => {
-    if (!title.trim()) return
+  const save = () => {
+    if (!title.trim() || !blockDate) return
     if (!allDay) {
       if (!startTime || !endTime) return
       if (timeToMinutes(endTime) <= timeToMinutes(startTime)) return
     }
 
     if (existing) {
-      dispatch({
-        type: 'UPDATE_SCHEDULED_BLOCK',
-        id: existing.id,
-        updates: {
-          title: title.trim(), notes, date: blockDate, allDay,
+      // Only what was edited, so a move made elsewhere meanwhile is kept.
+      const whenChanged = Object.keys(changedFields(initialWhen, { allDay, startTime, endTime })).length > 0
+      const updates = {
+        ...changedFields(initial, { title: title.trim(), notes, date: blockDate }),
+        ...(whenChanged ? {
+          allDay,
           // Nulled rather than left behind, or switching back and forth would
           // leave a stale clock on a block that no longer has a slot.
           startTime: allDay ? null : startTime,
           endTime: allDay ? null : endTime,
-        },
-      })
+        } : {}),
+      }
+      if (Object.keys(updates).length) {
+        dispatch({ type: 'UPDATE_SCHEDULED_BLOCK', id: existing.id, updates })
+      }
     } else {
       dispatch({
         type: 'ADD_SCHEDULED_BLOCK',
@@ -74,6 +81,14 @@ export default function SchedulerPopup({ date, blockId, prefill, onClose }) {
     }
     onClose()
   }
+
+  const { recording, toggle: toggleRecording, finish: finishSpeech, error: speechError } = useSpeechInput(
+    text => setTitle(prev => appendTranscript(prev, text)),
+    () => save()
+  )
+
+  // Waits for the last dictated words before saving.
+  const handleSave = () => finishSpeech()
 
   const confirmDelete = () => {
     dispatch({ type: 'DELETE_SCHEDULED_BLOCK', id: existing.id })
@@ -89,6 +104,8 @@ export default function SchedulerPopup({ date, blockId, prefill, onClose }) {
     }
   }
 
+  if (gone) return null
+
   const timeValid = allDay || Boolean(startTime && endTime && timeToMinutes(endTime) > timeToMinutes(startTime))
 
   return (
@@ -101,7 +118,7 @@ export default function SchedulerPopup({ date, blockId, prefill, onClose }) {
           {existing && <button className="btn btn-danger" onClick={() => setConfirming(true)}>Delete</button>}
           <div style={{ flex: 1 }} />
           <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" onClick={handleSave} disabled={!timeValid}>Save</button>
+          <button className="btn btn-primary" onClick={handleSave} disabled={!timeValid || !blockDate}>Save</button>
         </>
       }
     >

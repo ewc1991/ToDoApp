@@ -73,32 +73,25 @@ export const layoutBlocks = (blocks) => {
   if (!blocks.length) return [];
 
   const sorted = [...blocks].sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
-  const columns = []; // each column = array of blocks placed there
+  // Blocks that overlap, directly or through one another, form a group and
+  // share one column width. Sized separately they could cover each other.
+  const out = [];
+  let columns = []; // each column = array of blocks placed there
+  let groupEnd = -1;
+  const closeGroup = () => {
+    columns.forEach((col, colIdx) =>
+      col.forEach(b => out.push({ ...b, colIdx, numCols: columns.length })));
+    columns = [];
+  };
 
   sorted.forEach(block => {
-    const bStart = timeToMinutes(block.startTime);
-    let placed = false;
-    for (let i = 0; i < columns.length; i++) {
-      const last = columns[i][columns[i].length - 1];
-      if (blockEndMinutes(last) <= bStart) {
-        columns[i].push(block);
-        placed = true;
-        break;
-      }
-    }
-    if (!placed) columns.push([block]);
+    const start = timeToMinutes(block.startTime);
+    if (start >= groupEnd) closeGroup();
+    groupEnd = Math.max(groupEnd, blockEndMinutes(block));
+    const col = columns.find(c => blockEndMinutes(c[c.length - 1]) <= start);
+    if (col) col.push(block);
+    else columns.push([block]);
   });
-
-  return sorted.map(block => {
-    const bStart = timeToMinutes(block.startTime);
-    const bEnd = blockEndMinutes(block);
-    let colIdx = 0;
-    for (let i = 0; i < columns.length; i++) {
-      if (columns[i].includes(block)) { colIdx = i; break; }
-    }
-    const concurrentCols = columns.filter(col =>
-      col.some(b => timeToMinutes(b.startTime) < bEnd && blockEndMinutes(b) > bStart)
-    ).length;
-    return { ...block, colIdx, numCols: concurrentCols };
-  });
+  closeGroup();
+  return out;
 };

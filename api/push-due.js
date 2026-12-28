@@ -16,6 +16,10 @@ import {
   minutesNowInZone, activeIncompleteBlocks, upcomingIncompleteBlocks, pushPayloadFor, LOOKAHEAD_MINUTES,
 } from './_push.js';
 
+// A reminder is only worth delivering until the next run. Without this a phone
+// that was off gets every one it missed, up to four weeks later.
+const PUSH_OPTIONS = { TTL: 30 * 60, topic: 'planner-due' };
+
 export default async function handler(req, res) {
   const presented = (req.headers.authorization || '').replace(/^Bearer /, '').trim();
   if (!secretMatches(presented, process.env.CRON_SECRET)) {
@@ -68,7 +72,7 @@ export default async function handler(req, res) {
     let sent = 0;
     await Promise.all(subsSnap.docs.map(async (docSnap) => {
       try {
-        await webpush.sendNotification(docSnap.data(), payload);
+        await webpush.sendNotification(docSnap.data(), payload, PUSH_OPTIONS);
         sent++;
       } catch (err) {
         // 404/410 means the browser dropped the subscription (uninstalled, cleared

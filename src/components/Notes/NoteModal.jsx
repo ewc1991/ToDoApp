@@ -12,12 +12,19 @@ export default function NoteModal({ noteId, onClose }) {
   const { state, dispatch } = useApp()
   const note = state.notes.find(n => n.id === noteId)
 
-  // draft is what has been typed; base is the text this edit started from.
-  // Comparing the two tells us whether the editor is dirty without an effect,
-  // so a note changed elsewhere (another device, or the webhook) is picked up
-  // while idle instead of being silently overwritten on save.
-  const [draft, setDraft] = useState(note?.body || '')
-  const [base, setBase] = useState(note?.body || '')
+  // The edit in progress: draft is what has been typed, base the text it
+  // started from. While they match, the live note is shown, so a change made
+  // elsewhere (another device, the webhook, Claude) is picked up while idle
+  // instead of being silently overwritten on save.
+  const live = note?.body ?? ''
+  const [edit, setEdit] = useState({ draft: '', base: '' })
+  const dirty = edit.draft !== edit.base
+  // Every edit, typed or dictated, goes through here. The first one starts from
+  // the text on screen now, not the text from when the note was opened.
+  const change = (fn) => setEdit(prev => {
+    const from = prev.draft !== prev.base ? prev : { draft: live, base: live }
+    return { ...from, draft: fn(from.draft) }
+  })
   const [date, setDate] = useState('')
   const [priority, setPriority] = useState(null)
   const [startTime, setStartTime] = useState('')
@@ -26,29 +33,24 @@ export default function NoteModal({ noteId, onClose }) {
   const bodyRef = useRef(null)
   const [confirming, setConfirming] = useState(false)
   // '' is the Notes tab; otherwise a project folder id.
-  const [folder, setFolder] = useState(() =>
-    note?.projectId && state.projects.some(p => p.id === note.projectId) ? note.projectId : '')
-
-  const { recording, toggle: toggleRecording, error: speechError } = useSpeechInput(
-    text => setDraft(prev => appendTranscript(prev, text))
-  )
+  // null until the picker is used, so a move made elsewhere is not undone.
+  const [pickedFolder, setFolder] = useState(null)
+  const filed = note?.projectId && state.projects.some(p => p.id === note.projectId) ? note.projectId : ''
+  const folder = pickedFolder ?? filed
 
   useEffect(() => { setTimeout(() => bodyRef.current?.focus(), 50) }, [])
 
-  if (!note) return null
+  // Deleted elsewhere while open. Unsaved text is kept and can still be saved.
+  const gone = !note
+  const closeNow = gone && !dirty
+  useEffect(() => { if (closeNow) onClose() }, [closeNow, onClose])
 
-  const dirty = draft !== base
-  // Untouched, so always show the live note. Edited, so keep what was typed.
-  const body = dirty ? draft : (note.body ?? '')
-  const conflict = dirty && note.body !== base
+  const body = dirty ? edit.draft : live
+  const conflict = dirty && !gone && live !== edit.base
 
-  const takeIncoming = () => {
-    setBase(note.body ?? '')
-    setDraft(note.body ?? '')
-  }
+  const takeIncoming = () => setEdit({ draft: '', base: '' })
 
-
-  const timeValid = !startTime || Boolean(endTime && timeToMinutes(endTime) > timeToMinutes(startTime))
+  const timeValid = !date || !startTime || Boolean(endTime && timeToMinutes(endTime) > timeToMinutes(startTime))
   const scheduled = Boolean(date && startTime && endTime && timeValid)
   const allDayItem = Boolean(date && allDay)
 
@@ -66,20 +68,38 @@ export default function NoteModal({ noteId, onClose }) {
         todoTaskId: added?.task?.id || null,
       })
     }
-    dispatch({ type: 'DELETE_NOTE', id: note.id })
+    if (!gone) dispatch({ type: 'DELETE_NOTE', id: noteId })
     onClose()
   }
 
-  const handleSave = () => {
+  const save = () => {
     if (date) {
       if (allDayItem) convertToTask(date, { allDay: true })
       else if (scheduled) convertToTask(date, { startTime, endTime })
       else convertToTask(date)
     } else {
-      dispatch({ type: 'UPDATE_NOTE', id: note.id, updates: { body, projectId: folder || null } })
+      if (gone) {
+        if (body.trim()) dispatch({ type: 'ADD_NOTE', body, projectId: folder || null })
+      } else {
+        // Only what was edited, so a change made elsewhere meanwhile is kept.
+        const updates = {
+          ...(dirty ? { body } : {}),
+          ...(folder !== filed ? { projectId: folder || null } : {}),
+        }
+        if (Object.keys(updates).length) dispatch({ type: 'UPDATE_NOTE', id: noteId, updates })
+      }
       onClose()
     }
   }
+
+  const { recording, toggle: toggleRecording, finish: finishSpeech, error: speechError } = useSpeechInput(
+    text => change(prev => appendTranscript(prev, text)),
+    (action) => (action === 'convert' ? convertToTask(null) : save())
+  )
+
+  // Both wait for the last dictated words.
+  const handleSave = () => finishSpeech('save')
+  const handleConvert = () => finishSpeech('convert')
 
   // Every start change resets the end to 30 minutes later, so picking a start
   // alone gives a valid block. The end can still be changed afterwards.
@@ -93,12 +113,11 @@ export default function NoteModal({ noteId, onClose }) {
   const clearWhen = () => { handleStartChange(''); setAllDay(false) }
 
   const confirmDelete = () => {
-    dispatch({ type: 'DELETE_NOTE', id: note.id })
+    dispatch({ type: 'DELETE_NOTE', id: noteId })
     onClose()
   }
 
-  const handleConvert = () => convertToTask(null)
-
+  if (closeNow) return null
 
   return (
     <>
@@ -107,7 +126,7 @@ export default function NoteModal({ noteId, onClose }) {
       onClose={onClose}
       footer={
         <>
-          <button className="btn btn-danger" onClick={() => setConfirming(true)}>Delete</button>
+          {!gone && <button className="btn btn-danger" onClick={() => setConfirming(true)}>Delete</button>}
           <button className="btn btn-convert" onClick={handleConvert} title="Create a To Do from this note">
             → To Do
           </button>
@@ -137,6 +156,11 @@ export default function NoteModal({ noteId, onClose }) {
           </button>
         </label>
         {speechError && <span className="dictate-error">{speechError}</span>}
+        {gone && (
+          <div className="note-conflict">
+            <span>This note was deleted somewhere else. Save to keep your text as a new note.</span>
+          </div>
+        )}
         {conflict && (
           <div className="note-conflict">
             <span>This note changed somewhere else while you were editing.</span>
@@ -149,7 +173,7 @@ export default function NoteModal({ noteId, onClose }) {
           ref={bodyRef}
           className="form-input"
           value={body}
-          onChange={e => setDraft(e.target.value)}
+          onChange={e => { const text = e.target.value; change(() => text) }}
           rows={7}
           placeholder="Note…"
         />
@@ -249,7 +273,7 @@ export default function NoteModal({ noteId, onClose }) {
         )}
       </div>
     </Modal>
-    {confirming && (
+    {confirming && !gone && (
       <ConfirmDialog
         title="Delete note"
         message={"Delete this note?"}

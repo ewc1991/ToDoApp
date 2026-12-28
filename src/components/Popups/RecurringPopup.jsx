@@ -22,6 +22,10 @@ const OCCURRENCES = [
   { value: -1, label: 'Last' },
 ]
 
+// The box keeps whatever is typed, even nothing, and is only put in range
+// afterwards. Correcting each keystroke made it impossible to clear.
+const inRange = (value, max) => Math.max(1, Math.min(max, Math.round(Number(value)) || 1))
+
 export default function RecurringPopup({ templateId, onClose }) {
   const { state, dispatch } = useApp()
   const existing = templateId ? state.recurringTemplates.find(t => t.id === templateId) : null
@@ -39,6 +43,10 @@ export default function RecurringPopup({ templateId, onClose }) {
   const [endDate,               setEndDate]               = useState(existing?.endDate || '')
   const titleRef = useRef(null)
   const [pendingDelete, setPendingDelete] = useState(null)
+
+  // Deleted somewhere else (another device, or Claude) while open here.
+  const gone = Boolean(templateId) && !existing
+  useEffect(() => { if (gone) onClose() }, [gone, onClose])
 
   useEffect(() => { setTimeout(() => titleRef.current?.focus(), 50) }, [])
 
@@ -60,10 +68,10 @@ export default function RecurringPopup({ templateId, onClose }) {
       notes,
       recurrenceType,
       dayOfWeek:             showDayOfWeekPicker   ? dayOfWeek             : null,
-      dayOfMonth:            showDayOfMonthInput   ? dayOfMonth            : null,
+      dayOfMonth:            showDayOfMonthInput   ? inRange(dayOfMonth, 31) : null,
       monthlyMode:           showMonthlyToggle     ? monthlyMode           : null,
       monthlyWeekOccurrence: showOccurrencePicker  ? monthlyWeekOccurrence : null,
-      customInterval:        recurrenceType === 'custom' ? customInterval  : null,
+      customInterval:        recurrenceType === 'custom' ? inRange(customInterval, 99) : null,
       customUnit:            recurrenceType === 'custom' ? customUnit       : null,
       startDate: startDate || null,
       endDate:   endDate   || null,
@@ -97,6 +105,8 @@ export default function RecurringPopup({ templateId, onClose }) {
       e.preventDefault(); handleSave()
     }
   }
+
+  if (gone) return null
 
   return (
     <>
@@ -147,7 +157,8 @@ export default function RecurringPopup({ templateId, onClose }) {
             <input
               type="number" min={1} max={99} className="form-input"
               value={customInterval}
-              onChange={e => setCustomInterval(Math.max(1, Number(e.target.value)))}
+              onChange={e => setCustomInterval(e.target.value)}
+              onBlur={() => setCustomInterval(v => inRange(v, 99))}
               style={{ width: 72 }}
             />
             <div className="recur-unit-toggle">
@@ -191,9 +202,15 @@ export default function RecurringPopup({ templateId, onClose }) {
           <input
             type="number" min={1} max={31} className="form-input"
             value={dayOfMonth}
-            onChange={e => setDayOfMonth(Math.max(1, Math.min(31, Number(e.target.value))))}
+            onChange={e => setDayOfMonth(e.target.value)}
+            onBlur={() => setDayOfMonth(v => inRange(v, 31))}
             style={{ width: 100 }}
           />
+          {Number(dayOfMonth) > 28 && (
+            <span style={{ fontSize: 12, color: 'var(--text-4)', marginTop: 2 }}>
+              Shorter months use their last day.
+            </span>
+          )}
         </div>
       )}
 

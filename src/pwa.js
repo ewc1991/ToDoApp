@@ -6,27 +6,37 @@ import { registerSW } from 'virtual:pwa-register'
 // background never even checked. So a deploy could sit unseen for days.
 //
 // Now: look for a new version whenever the app comes back to the foreground,
-// and reload into it as soon as it is ready — unless something is being typed,
-// in which case wait until the app is switched away from, so a half-written
-// note is never thrown out.
+// and reload into it as soon as it is ready — unless there is unsaved text or an
+// open dialog. Then check again each time the app is switched away from or back
+// to, so a half-written note is never thrown out.
 
 const typing = () => {
   const el = document.activeElement
   return Boolean(el && (el.matches('input, textarea, select') || el.isContentEditable))
 }
 
+// Text that exists only on screen, focused or not, or a running dictation.
+const unsaved = () =>
+  Boolean(document.querySelector('.modal-backdrop, .recording')) ||
+  [...document.querySelectorAll('textarea, input')].some(el =>
+    !['checkbox', 'radio', 'button', 'submit'].includes(el.type) && el.value.trim() !== '')
+
 const reloadWhenSafe = () => {
-  if (!typing()) {
+  const attempt = () => {
+    if (unsaved()) return
+    // An empty focused field may be about to be typed in; hidden, it is not.
+    if (typing() && document.visibilityState !== 'hidden') return
+    document.removeEventListener('visibilitychange', attempt)
     window.location.reload()
-    return
   }
-  const onHide = () => {
-    if (document.visibilityState === 'hidden') window.location.reload()
-  }
-  document.addEventListener('visibilitychange', onHide)
+  document.addEventListener('visibilitychange', attempt)
+  attempt()
 }
 
 export function registerUpdates() {
+  // Left by older versions, which saved every sync response here for good.
+  // Firestore keeps its own offline copy.
+  if ('caches' in window) caches.delete('firebase-cache').catch(() => {})
   registerSW({
     immediate: true,
     onNeedReload: reloadWhenSafe,

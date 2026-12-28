@@ -6,7 +6,7 @@ import {
 import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { useApp } from '../../store/AppContext.jsx'
 import { formatDisplayDate, isToday, today, addDays } from '../../utils/dateUtils.js'
-import { HOUR_HEIGHT, minutesToTime, timeToMinutes } from '../../utils/timeUtils.js'
+import { HOUR_HEIGHT, LAST_MINUTE, minutesToTime, timeToMinutes, blockEndMinutes } from '../../utils/timeUtils.js'
 import { useIsMobile } from '../../utils/useMediaQuery.js'
 import { groupUnscheduled, sortableOrder } from '../../utils/taskUtils.js'
 import UnscheduledSection from './UnscheduledSection.jsx'
@@ -85,14 +85,20 @@ export default function DayPlanner({ date }) {
     state.tasks.filter(t => t.assignedDate === date && !scheduledTaskIds.has(t.id))
   , [state.tasks, date, scheduledTaskIds])
 
+  // Given a time on any day, a task is no longer backlog (same rule as To Do).
+  const anyDayTaskIds = useMemo(
+    () => new Set(state.scheduledBlocks.map(b => b.todoTaskId).filter(Boolean)),
+    [state.scheduledBlocks]
+  )
+
   const backlogTasks = useMemo(() =>
     state.tasks.filter(t =>
       !t.recurringTemplateId &&
       !t.assignedDate &&
       !t.completed &&
-      !scheduledTaskIds.has(t.id)
+      !anyDayTaskIds.has(t.id)
     )
-  , [state.tasks, scheduledTaskIds])
+  , [state.tasks, anyDayTaskIds])
 
   // Mirrors the badge the Unscheduled panel shows in its own header.
   const pendingCount = useMemo(
@@ -121,13 +127,12 @@ export default function DayPlanner({ date }) {
         const minutesDelta = Math.round((delta.y / HOUR_HEIGHT) * 60 / 15) * 15
         if (minutesDelta !== 0) {
           const oldStart = timeToMinutes(block.startTime)
-          const oldEnd   = timeToMinutes(block.endTime)
-          const duration = oldEnd - oldStart
+          const duration = blockEndMinutes(block) - oldStart
           const newStart = Math.max(0, Math.min(1440 - duration, oldStart + minutesDelta))
           dispatch({
             type: 'UPDATE_SCHEDULED_BLOCK',
             id: blockId,
-            updates: { startTime: minutesToTime(newStart), endTime: minutesToTime(newStart + duration) },
+            updates: { startTime: minutesToTime(newStart), endTime: minutesToTime(Math.min(LAST_MINUTE, newStart + duration)) },
           })
         }
       }

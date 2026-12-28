@@ -24,6 +24,8 @@ export default function Modal({ title, onClose, children, footer }) {
     const modal = modalRef.current
     if (!modal) return
     const prevFocused = document.activeElement
+    // Otherwise a confirmation leaves focus, and Enter, on the dialog behind it.
+    if (!modal.contains(prevFocused)) modal.focus({ preventScroll: true })
 
     const trap = (e) => {
       if (e.key !== 'Tab') return
@@ -34,7 +36,7 @@ export default function Modal({ title, onClose, children, footer }) {
       const first = focusable[0]
       const last  = focusable[focusable.length - 1]
       if (e.shiftKey) {
-        if (document.activeElement === first) { e.preventDefault(); last.focus() }
+        if (document.activeElement === first || document.activeElement === modal) { e.preventDefault(); last.focus() }
       } else {
         if (document.activeElement === last) { e.preventDefault(); first.focus() }
       }
@@ -52,6 +54,8 @@ export default function Modal({ title, onClose, children, footer }) {
       <div
         className="modal"
         ref={modalRef}
+        tabIndex={-1}
+        style={{ outline: 'none' }}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

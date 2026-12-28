@@ -70,3 +70,10 @@ describe('titleCaseNote', () => {
     expect(titleCaseNote(long)).toBe(long);
   });
 });
+
+describe('a capital A on its own', () => {
+  it('is kept, since it is usually a name', () => {
+    expect(toTitleCase('vitamin A test')).toBe('Vitamin A Test')
+    expect(toTitleCase('buy a car')).toBe('Buy a Car')
+  })
+})

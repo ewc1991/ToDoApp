@@ -12,6 +12,15 @@ function matchesWeekOccurrence(date, occurrence) {
   return Math.ceil(date.getDate() / 7) === occurrence;
 }
 
+// Intervals longer than one period count from here. createdAt is a UTC time, so
+// its date can be tomorrow's; anchorDate, saved as the local day, wins over it.
+export const anchorOf = (template) =>
+  template.startDate || template.anchorDate || template.createdAt?.slice(0, 10);
+
+// Day 31 falls on the last day of a shorter month rather than skipping it.
+const isDayOfMonth = (template, y, m, d) =>
+  d === Math.min(template.dayOfMonth ?? 1, new Date(y, m, 0).getDate());
+
 export const shouldRecurOnDate = (template, dateStr) => {
   if (template.startDate && dateStr < template.startDate) return false;
   if (template.endDate   && dateStr > template.endDate)   return false;
@@ -27,8 +36,7 @@ export const shouldRecurOnDate = (template, dateStr) => {
     case 'weekly':   return dow === (template.dayOfWeek ?? 0);
     case 'biweekly': {
       if (dow !== (template.dayOfWeek ?? 0)) return false;
-      // Use startDate, or fall back to createdAt so biweekly doesn't collapse to weekly
-      const anchorStr = template.startDate || template.createdAt?.slice(0, 10);
+      const anchorStr = anchorOf(template);
       if (!anchorStr) return true;
       const [sy, sm, sd] = anchorStr.split('-').map(Number);
       const anchorDate = new Date(sy, sm - 1, sd);
@@ -41,7 +49,7 @@ export const shouldRecurOnDate = (template, dateStr) => {
     }
     case 'monthly': {
       const mode = template.monthlyMode || 'dayOfMonth';
-      if (mode === 'dayOfMonth') return d === (template.dayOfMonth ?? 1);
+      if (mode === 'dayOfMonth') return isDayOfMonth(template, y, m, d);
       if (dow !== (template.dayOfWeek ?? 0)) return false;
       return matchesWeekOccurrence(date, template.monthlyWeekOccurrence ?? 1);
     }
@@ -51,9 +59,7 @@ export const shouldRecurOnDate = (template, dateStr) => {
       if (unit === 'weeks') {
         if (dow !== (template.dayOfWeek ?? 0)) return false;
         if (interval <= 1) return true;
-        // startDate is optional, so anchor to createdAt when it is missing —
-        // otherwise the interval is ignored and this fires every week.
-        const anchorStr = template.startDate || template.createdAt?.slice(0, 10);
+        const anchorStr = anchorOf(template);
         if (!anchorStr) return true;
         const [sy, sm, sd] = anchorStr.split('-').map(Number);
         const anchorDate = new Date(sy, sm - 1, sd);
@@ -64,7 +70,7 @@ export const shouldRecurOnDate = (template, dateStr) => {
         return Math.floor(diffDays / 7) % interval === 0;
       } else { // months
         let monthMatches;
-        const anchorStr = template.startDate || template.createdAt?.slice(0, 10);
+        const anchorStr = anchorOf(template);
         if (!anchorStr || interval <= 1) {
           monthMatches = true;
         } else {
@@ -74,7 +80,7 @@ export const shouldRecurOnDate = (template, dateStr) => {
         }
         if (!monthMatches) return false;
         const mode = template.monthlyMode || 'dayOfMonth';
-        if (mode === 'dayOfMonth') return d === (template.dayOfMonth ?? 1);
+        if (mode === 'dayOfMonth') return isDayOfMonth(template, y, m, d);
         if (dow !== (template.dayOfWeek ?? 0)) return false;
         return matchesWeekOccurrence(date, template.monthlyWeekOccurrence ?? 1);
       }
@@ -83,14 +89,47 @@ export const shouldRecurOnDate = (template, dateStr) => {
   }
 };
 
-// Templates that owe an instance on dateStr. Skipping templates that already
-// have one makes generation safe to re-run for a date — needed because adding
-// a template has to reopen dates that were already generated without it.
+// The same template and date always give the same id, so two devices creating
+// an instance at once write one record instead of two.
+export const instanceId = (templateId, dateStr) => `${templateId}_${dateStr}`;
+
+// Templates that owe an instance on dateStr. One that was moved to another day
+// still holds its original id, and is not made again.
 export const templatesNeedingInstance = (templates, tasks, dateStr) => {
   const already = new Set(
     tasks
       .filter(t => t.assignedDate === dateStr && t.recurringTemplateId)
       .map(t => t.recurringTemplateId)
   );
-  return templates.filter(t => !already.has(t.id) && shouldRecurOnDate(t, dateStr));
+  const ids = new Set(tasks.map(t => t.id));
+  return templates.filter(t =>
+    !already.has(t.id) && !ids.has(instanceId(t.id, dateStr)) && shouldRecurOnDate(t, dateStr));
+};
+
+// What has to change on instances that already exist when a template is edited.
+// Only dates the edit adds to the schedule are filled in, so an instance that
+// was deleted on purpose stays deleted.
+export const templateEditPlan = ({ before, after, tasks, linkedTaskIds, generatedDates, todayStr }) => {
+  const was = (d) => shouldRecurOnDate(before, d);
+  const is = (d) => shouldRecurOnDate(after, d);
+  const mine = tasks.filter(t => t.recurringTemplateId === after.id && !t.completed && t.assignedDate);
+  // Missed days of a daily item would all roll onto today once it starts rolling.
+  const startsRolling = !ROLLOVER_TYPES.has(before.recurrenceType) && ROLLOVER_TYPES.has(after.recurrenceType);
+
+  const removeIds = mine
+    .filter(t => !linkedTaskIds.has(t.id))
+    // One not on the old schedule was moved or rolled there, so it is left be.
+    .filter(t => (t.assignedDate >= todayStr ? was(t.assignedDate) && !is(t.assignedDate) : startsRolling))
+    .map(t => t.id);
+  const removed = new Set(removeIds);
+
+  const textChanged = before.title !== after.title || (before.notes || '') !== (after.notes || '');
+  const renameIds = !textChanged ? [] : mine
+    .filter(t => t.assignedDate >= todayStr && !removed.has(t.id)
+      && t.title === before.title && (t.notes || '') === (before.notes || ''))
+    .map(t => t.id);
+
+  const addDates = generatedDates.filter(d =>
+    d >= todayStr && !was(d) && templatesNeedingInstance([after], tasks, d).length > 0);
+  return { removeIds, renameIds, addDates };
 };

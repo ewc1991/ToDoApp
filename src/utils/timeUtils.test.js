@@ -83,3 +83,16 @@ describe('isAllDay', () => {
     expect(isAllDay(undefined)).toBe(false)
   })
 })
+
+describe('overlapping blocks', () => {
+  it('never share screen space, even when they overlap only through another', () => {
+    const b = (id, startTime, endTime) => ({ id, startTime, endTime })
+    const laid = layoutBlocks([b('A', '09:00', '10:00'), b('B', '09:30', '12:00'), b('A2', '10:00', '12:00'), b('C', '10:30', '11:00'), b('D', '13:00', '14:00')])
+    const span = x => [x.colIdx / x.numCols, (x.colIdx + 1) / x.numCols]
+    for (const x of laid) for (const y of laid) {
+      if (x.id >= y.id || x.startTime >= y.endTime || y.startTime >= x.endTime) continue
+      expect(span(x)[1] <= span(y)[0] || span(y)[1] <= span(x)[0]).toBe(true)
+    }
+    expect(laid.find(x => x.id === 'D').numCols).toBe(1)
+  })
+})

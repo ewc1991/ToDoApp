@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react'
 import { useApp } from '../../store/AppContext.jsx'
 import { shouldIgnoreHotkey } from '../../utils/hotkeys.js'
 import { formatShortDate } from '../../utils/dateUtils.js'
+import { anchorOf } from '../../utils/recurringUtils.js'
 import RecurringPopup from '../Popups/RecurringPopup.jsx'
 
 const RECUR_LABELS = {
@@ -28,7 +29,7 @@ function monthlyDayLabel(tmpl) {
 // if one was given, otherwise the day the template was created. Two entries can
 // read identically and still fire on alternating weeks, so name the anchor.
 function anchorLabel(tmpl) {
-  const anchor = tmpl.startDate || tmpl.createdAt?.slice(0, 10)
+  const anchor = anchorOf(tmpl)
   return anchor ? ' from ' + formatShortDate(anchor) : ''
 }
 

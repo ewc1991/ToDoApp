@@ -19,17 +19,19 @@ export default function ToDoPage() {
   const [showNew, setShowNew] = useState(false)
   const [showUndo, setShowUndo] = useState(false)
   const undoTimer = useRef(null)
-  const prevLastCompleted = useRef(state.lastCompletedTask)
+  // Compared by content: every settings sync hands over a new but equal object.
+  const last = state.lastCompletedTask
+  const lastKey = last ? `${last.id}|${last.updatedAt}` : null
+  const prevLastKey = useRef(lastKey)
 
   useEffect(() => {
-    if (state.lastCompletedTask && state.lastCompletedTask !== prevLastCompleted.current) {
-      setShowUndo(true)
-      clearTimeout(undoTimer.current)
-      undoTimer.current = setTimeout(() => setShowUndo(false), 5000)
-    }
-    prevLastCompleted.current = state.lastCompletedTask
-    return () => clearTimeout(undoTimer.current)
-  }, [state.lastCompletedTask])
+    if (lastKey === prevLastKey.current) return
+    prevLastKey.current = lastKey
+    clearTimeout(undoTimer.current)
+    setShowUndo(Boolean(lastKey))
+    if (lastKey) undoTimer.current = setTimeout(() => setShowUndo(false), 5000)
+  }, [lastKey])
+  useEffect(() => () => clearTimeout(undoTimer.current), [])
 
   // Keyboard shortcut
   useEffect(() => {

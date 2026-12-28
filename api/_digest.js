@@ -1,8 +1,8 @@
 // Assembly and rendering for the morning digest. Kept free of Firestore and
 // Resend so the shape of the email can be tested directly.
-import { shouldRecurOnDate } from '../src/utils/recurringUtils.js';
+import { templatesNeedingInstance } from '../src/utils/recurringUtils.js';
 import { timeToMinutes, formatTime, blockEndMinutes, isAllDay } from '../src/utils/timeUtils.js';
-import { isHighPriority } from '../src/utils/taskUtils.js';
+import { isHighPriority, asOfToday } from '../src/utils/taskUtils.js';
 import { addDays } from '../src/utils/dateUtils.js';
 
 export const TIME_ZONE = 'America/New_York';
@@ -32,16 +32,28 @@ export function blockTimeLabel(block) {
 
 export function buildDigest({
   dateStr,
-  tasks = [],
+  tasks: storedTasks = [],
   blocks = [],
   templates = [],
   notes = [],
+  lastBlockCarryDate = null,
+  generatedDates = [],
   lastSentAt = null,
   now = new Date(),
   backlogLimit = 15,
   archiveLimit = 40,
 }) {
+  // This usually runs before the app is opened for the day, so overdue tasks and
+  // unfinished blocks have not been moved to today yet. Count them as if they had.
+  const yesterdayStr = addDays(dateStr, -1);
+  const { tasks, carried } = asOfToday({
+    tasks: storedTasks, blocks, templates, todayStr: dateStr,
+    lastBlockCarryDate: lastBlockCarryDate && lastBlockCarryDate < yesterdayStr ? lastBlockCarryDate : yesterdayStr,
+  });
+
   // A task promoted to a time block is represented by the block, not twice.
+  const onToday = new Set(blocks
+    .filter(b => b.todoTaskId && (b.date === dateStr || carried.has(b.id))).map(b => b.todoTaskId));
   const promoted = new Set(blocks.filter(b => b.todoTaskId).map(b => b.todoTaskId));
 
   // A block inherits the flag from the task it was promoted from, so something
@@ -65,25 +77,22 @@ export function buildDigest({
   const allDay = allDayOn(dateStr);
   const schedule = timedOn(dateStr);
 
-  // Whatever was left unticked yesterday, so it is not lost overnight. Same
-  // order as a day's own sections: all-day items, then the timed grid.
-  const yesterdayStr = addDays(dateStr, -1);
-  const yesterday = [...allDayOn(yesterdayStr), ...timedOn(yesterdayStr)];
+  // Whatever was left unticked since the app was last open, so it is not lost.
+  // Oldest day first, each in its own order: all-day items, then the timed grid.
+  const leftDates = [...new Set(blocks.filter(b => carried.has(b.id)).map(b => b.date))].sort();
+  const yesterday = leftDates.flatMap(d => [...allDayOn(d), ...timedOn(d)]);
+  const leftFrom = leftDates.some(d => d < yesterdayStr) ? 'earlier days' : 'yesterday';
 
   const dueTodayAll = tasks
-    .filter(t => t.assignedDate === dateStr && !t.completed && !promoted.has(t.id))
+    .filter(t => t.assignedDate === dateStr && !t.completed && !onToday.has(t.id))
     .sort((a, b) => (a.sortIndex ?? 0) - (b.sortIndex ?? 0));
 
   // Recurring instances are created by the app when a day is opened, which has
   // not happened yet at this hour. Work out today's occurrences from the
   // templates so the digest is complete — without writing anything, since a
-  // second writer alongside the client is how duplicates got made before.
-  const alreadyMaterialised = new Set(
-    tasks.filter(t => t.assignedDate === dateStr && t.recurringTemplateId)
-      .map(t => t.recurringTemplateId)
-  );
-  const recurringDue = templates
-    .filter(t => !alreadyMaterialised.has(t.id) && shouldRecurOnDate(t, dateStr))
+  // second writer alongside the client is how duplicates got made before. A day
+  // already opened has all it will get; anything missing there was deleted.
+  const recurringDue = ((generatedDates || []).includes(dateStr) ? [] : templatesNeedingInstance(templates, tasks, dateStr))
     .map(t => ({ id: `template-${t.id}`, title: t.title, notes: t.notes || '', recurring: true }));
 
   const backlogAll = tasks
@@ -111,6 +120,7 @@ export function buildDigest({
     heading: longDateInZone(dateStr),
     highPriority,
     yesterday,
+    leftFrom,
     allDay,
     schedule,
     dueToday: [...dueToday, ...recurringDue],
@@ -136,7 +146,7 @@ export function subjectFor(digest) {
   const { highPriority, yesterday, allDay, schedule, dueToday, newNotes } = digest.counts;
   const bits = [];
   if (highPriority) bits.push(`${highPriority} high priority`);
-  if (yesterday) bits.push(`${yesterday} left from yesterday`);
+  if (yesterday) bits.push(`${yesterday} left from ${digest.leftFrom}`);
   if (allDay) bits.push(`${allDay} all day`);
   if (schedule) bits.push(`${schedule} scheduled`);
   if (dueToday) bits.push(`${dueToday} to do`);
@@ -206,7 +216,7 @@ export function renderHtml(digest) {
   }
 
   if (digest.yesterday.length) {
-    parts.push(section(`Left from yesterday (${digest.yesterday.length})`, digest.yesterday.map(b => `
+    parts.push(section(`Left from ${digest.leftFrom} (${digest.yesterday.length})`, digest.yesterday.map(b => `
       <div style="${isHighPriority(b) ? S.priorityRow : isAllDay(b) ? S.allDayRow : S.row}">
         <div style="${S.time}">${esc(isAllDay(b) ? 'All day' : blockTimeLabel(b))}</div>
         <div style="${S.title}">${esc(b.title)}${isHighPriority(b) ? `<span style="${S.tagPriority}">⚑ High</span>` : ''}</div>
@@ -288,7 +298,7 @@ export function renderText(digest) {
   }
 
   if (digest.yesterday.length) {
-    block('Left from yesterday',
+    block(`Left from ${digest.leftFrom}`,
       digest.yesterday.map(b => `  ${isAllDay(b) ? 'All day' : blockTimeLabel(b)}  ${b.title}${isHighPriority(b) ? '  (high priority)' : ''}`), '');
   }
 

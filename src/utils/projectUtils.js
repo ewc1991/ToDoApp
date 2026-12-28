@@ -5,14 +5,28 @@ const bySortIndex = (a, b) =>
   (a.sortIndex ?? 0) - (b.sortIndex ?? 0) ||
   String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? ''));
 
+// Two devices can each move a folder into the other's before they sync, leaving
+// a loop no page can reach. The lowest id in a loop counts as top level.
+function breaksLoop(p, byId) {
+  const loop = [];
+  const seen = new Set();
+  let cur = p;
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    loop.push(cur.id);
+    cur = cur.parentId ? byId.get(cur.parentId) : null;
+  }
+  return cur === p && loop.every(id => p.id <= id);
+}
+
 // The folders directly inside parentId, in display order. A folder whose parent
 // no longer exists (deleted on another device mid-sync) shows at the top level
 // rather than vanishing.
 export function childFolders(projects, parentId = null) {
-  const ids = new Set(projects.map(p => p.id));
+  const byId = new Map(projects.map(p => [p.id, p]));
   return projects
     .filter(p => {
-      const parent = p.parentId && ids.has(p.parentId) ? p.parentId : null;
+      const parent = p.parentId && byId.has(p.parentId) && !breaksLoop(p, byId) ? p.parentId : null;
       return parent === (parentId ?? null);
     })
     .sort(bySortIndex);

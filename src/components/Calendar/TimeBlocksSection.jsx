@@ -88,7 +88,7 @@ export function ScheduledBlock({ block, startOffset, onEdit, onMenu, flagged }) 
     const onPointerMove = (e) => {
       if (Math.abs(e.clientY - startY) > 4) moved = true
       const deltaMin = Math.round(((e.clientY - startY) / HOUR_HEIGHT) * 60 / 15) * 15
-      latestEnd = Math.max(blockStartMin + 15, Math.min(LAST_MINUTE, origEndMin + deltaMin))
+      latestEnd = Math.min(LAST_MINUTE, Math.max(blockStartMin + 15, origEndMin + deltaMin))
       setDraftEndTime(minutesToTime(latestEnd))
     }
     const onPointerUp = () => {
@@ -206,29 +206,25 @@ export default function TimeBlocksSection({ date }) {
 
   const isToday = date === getToday()
 
+  // On today, completed blocks whose time has already passed are hidden (Whole
+  // Day shows all).
+  const displayBlocks = useMemo(() => blocks.filter(b =>
+    !(isToday && !showWholeDay && b.completed && nowMinutes > blockEndMinutes(b))
+  ), [blocks, showWholeDay, nowMinutes, isToday])
+
   // On today: start from current time. On other days: start at 7AM.
-  // Always expand to include incomplete blocks.
+  // Always expand to include every block shown.
   const { displayStartMinutes, displayEndMinutes } = useMemo(() => {
     if (showWholeDay) return { displayStartMinutes: 0, displayEndMinutes: 1440 }
     const baseStart = isToday ? floorTo30(nowMinutes) : DEFAULT_START
     const baseEnd   = Math.max(DEFAULT_END, baseStart + 60)
-    const incomplete = blocks.filter(b => !b.completed)
-    const start = incomplete.reduce((min, b) => Math.min(min, timeToMinutes(b.startTime)), baseStart)
-    const end   = incomplete.reduce((max, b) => Math.max(max, blockEndMinutes(b)),   baseEnd)
+    const start = displayBlocks.reduce((min, b) => Math.min(min, timeToMinutes(b.startTime)), baseStart)
+    const end   = displayBlocks.reduce((max, b) => Math.max(max, blockEndMinutes(b)),   baseEnd)
     return {
       displayStartMinutes: Math.max(0, start),
       displayEndMinutes:   Math.min(1440, end),
     }
-  }, [showWholeDay, blocks, nowMinutes, isToday])
-
-  const displayBlocks = useMemo(() => {
-    return blocks.filter(b => {
-      // On today: hide completed blocks whose time has already passed (Whole Day shows all)
-      if (isToday && !showWholeDay && b.completed && nowMinutes > blockEndMinutes(b)) return false
-      return timeToMinutes(b.startTime) < displayEndMinutes &&
-             blockEndMinutes(b)         > displayStartMinutes
-    })
-  }, [blocks, displayStartMinutes, displayEndMinutes, showWholeDay, nowMinutes, isToday])
+  }, [showWholeDay, displayBlocks, nowMinutes, isToday])
 
   const layouted     = useMemo(() => layoutBlocks(displayBlocks), [displayBlocks])
   const canvasHeight = ((displayEndMinutes - displayStartMinutes) / 60) * HOUR_HEIGHT

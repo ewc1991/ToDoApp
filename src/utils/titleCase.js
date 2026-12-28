@@ -48,7 +48,8 @@ export function toTitleCase(text) {
     if (!core || LEAVE_ALONE.test(core)) continue;
 
     const lower = core.toLowerCase();
-    const isSmall = SMALL_WORDS.has(lower) && !startsPhrase && i !== last;
+    // A capital "A" on its own is usually a name ("Vitamin A", "Plan A").
+    const isSmall = core !== 'A' && SMALL_WORDS.has(lower) && !startsPhrase && i !== last;
     let next;
     if (isSmall) {
       // "The" or "the" in the middle → "the"; an all-caps "OR" is left alone.

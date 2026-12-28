@@ -30,6 +30,7 @@ function fakeUser(seed = {}) {
     docs: Object.entries(data[coll] ?? {}).filter(([, v]) => keep(v))
       .map(([id, v]) => ({ id, ref: refOf(coll, id), data: () => v })),
   })
+  let turn = Promise.resolve()
   return {
     data,
     collection: (coll) => ({
@@ -38,6 +39,17 @@ function fakeUser(seed = {}) {
       where: (field, _op, value) => ({ get: async () => snap(coll, v => v[field] === value) }),
     }),
     firestore: {
+      // One at a time, which is what Firestore's retries amount to.
+      runTransaction: (fn) => {
+        const run = turn.then(async () => {
+          const writes = []
+          const result = await fn({ get: r => r.get(), update: (r, v) => { writes.push([r, v]) } })
+          for (const [r, v] of writes) await r.update(v)
+          return result
+        })
+        turn = run.catch(() => {})
+        return run
+      },
       batch: () => {
         const ops = []
         return {
@@ -232,6 +244,43 @@ describe('planner operations', () => {
     for (const bad of [{ note_id: 'n' }, { note_id: 'n', body: 'a', append: 'b' }, { note_id: 'zz', append: 'b' }]) {
       await expect(planner.updateNote(user, bad)).rejects.toThrow(planner.PlannerError)
     }
+  })
+
+  it('keeps both of two additions made at once', async () => {
+    const user = fakeUser({ notes: { n: { id: 'n', body: 'List' } } })
+    await Promise.all(['eggs', 'milk'].map(append => planner.updateNote(user, { note_id: 'n', append })))
+    expect(user.data.notes.n.body).toBe('List\neggs\nmilk')
+  })
+
+  it('treats yesterday\'s unfinished blocks as today\'s, matching get_schedule', async () => {
+    const seed = {
+      tasks: { a: task('a', { assignedDate: '2026-03-09' }) },
+      scheduledBlocks: { y: block('y', { date: '2026-03-09', todoTaskId: 'a' }) },
+    }
+    const moved = fakeUser(seed)
+    await planner.updateBlock(moved, { block_id: 'y', start: '15:00' }, NOW)
+    expect(moved.data.scheduledBlocks.y).toMatchObject({ date: '2026-03-10', startTime: '15:00' })
+    expect(moved.data.tasks.a.assignedDate).toBe('2026-03-10')
+    const again = fakeUser(seed)
+    await expect(planner.addBlock(again, { task_id: 'a', date: '2026-03-10', start: '15:00' }, NOW)).rejects.toThrow(/already on/)
+    await planner.setBlockCompleted(again, { block_id: 'y', completed: true }, NOW)
+    expect(again.data.scheduledBlocks.y).toMatchObject({ date: '2026-03-10', completed: true })
+    const ticked = fakeUser(seed)
+    await planner.setTaskCompleted(ticked, { task_id: 'a', completed: true }, NOW)
+    expect(ticked.data.tasks.a).toMatchObject({ assignedDate: '2026-03-10', completed: true })
+    expect(ticked.data.scheduledBlocks.y.date).toBe('2026-03-10')
+  })
+
+  it('does not promise a recurring item that was deleted, or hide one with no date', async () => {
+    const user = fakeUser({
+      recurringTemplates: { g: { id: 'g', title: 'Gym', recurrenceType: 'daily' } },
+      tasks: { i: task('i', { assignedDate: '2026-03-10', recurringTemplateId: 'g' }) },
+      settings: { data: { generatedDates: ['2026-03-10'], lastBlockCarryDate: '2026-03-10' } },
+    })
+    await planner.updateTask(user, { task_id: 'i', date: null })
+    expect(user.data.tasks.i).toMatchObject({ assignedDate: null, recurringTemplateId: null })
+    await planner.deleteTask(user, { task_id: 'i' })
+    expect((await planner.getSchedule(user, {}, NOW)).days[0].recurring_not_created_yet).toBeUndefined()
   })
 
   it('adds and finds notes', async () => {

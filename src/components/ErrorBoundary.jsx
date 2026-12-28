@@ -1,20 +1,5 @@
 import React from 'react'
-
-async function clearCachesAndReload() {
-  try {
-    if ('serviceWorker' in navigator) {
-      const regs = await navigator.serviceWorker.getRegistrations()
-      await Promise.all(regs.map(r => r.unregister()))
-    }
-    if ('caches' in window) {
-      const keys = await caches.keys()
-      await Promise.all(keys.map(k => caches.delete(k)))
-    }
-  } catch {
-    // Best effort — reload regardless.
-  }
-  window.location.reload()
-}
+import { hardRefresh } from '../utils/hardRefresh.js'
 
 // Without this, a single bad record (or any render throw) blanks the whole PWA
 // with no way back other than clearing site data by hand.
@@ -47,7 +32,7 @@ export default class ErrorBoundary extends React.Component {
             <button className="btn btn-primary" onClick={() => window.location.reload()}>
               Reload
             </button>
-            <button className="btn btn-secondary" onClick={clearCachesAndReload}>
+            <button className="btn btn-secondary" onClick={hardRefresh}>
               Clear Cache &amp; Reload
             </button>
           </div>

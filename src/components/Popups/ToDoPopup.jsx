@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import Modal from './Modal.jsx'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import { useApp } from '../../store/AppContext.jsx'
+import { changedFields } from '../../utils/records.js'
 import { isHighPriority } from '../../utils/taskUtils.js'
 
 export default function ToDoPopup({ taskId, date, onClose }) {
@@ -12,15 +13,25 @@ export default function ToDoPopup({ taskId, date, onClose }) {
   const [notes, setNotes] = useState(existing?.notes || '')
   const [assignedDate, setAssignedDate] = useState(existing?.assignedDate || date || '')
   const [priority, setPriority] = useState(isHighPriority(existing) ? 'high' : null)
+  const [initial] = useState({ title, notes, assignedDate: assignedDate || null, priority })
   const titleRef = useRef(null)
   const [confirming, setConfirming] = useState(false)
+
+  // Deleted somewhere else (another device, or Claude) while open here.
+  const gone = Boolean(taskId) && !existing
+  useEffect(() => { if (gone) onClose() }, [gone, onClose])
 
   useEffect(() => { setTimeout(() => titleRef.current?.focus(), 50) }, [])
 
   const handleSave = () => {
     if (!title.trim()) return
     if (existing) {
-      dispatch({ type: 'UPDATE_TASK', id: existing.id, updates: { title: title.trim(), notes, assignedDate: assignedDate || null, priority } })
+      // Only what was edited, so a change made elsewhere meanwhile is kept.
+      const updates = changedFields(initial,
+        { title: title.trim(), notes, assignedDate: assignedDate || null, priority })
+      // A recurring item with no date appears on no page; make it an ordinary to-do.
+      if (existing.recurringTemplateId && updates.assignedDate === null) updates.recurringTemplateId = null
+      if (Object.keys(updates).length) dispatch({ type: 'UPDATE_TASK', id: existing.id, updates })
     } else {
       dispatch({ type: 'ADD_TASK', title: title.trim(), notes, assignedDate: assignedDate || null, priority })
     }
@@ -37,6 +48,8 @@ export default function ToDoPopup({ taskId, date, onClose }) {
       e.preventDefault(); handleSave()
     }
   }
+
+  if (gone) return null
 
   return (
     <>

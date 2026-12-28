@@ -40,16 +40,6 @@ export default defineConfig({
         // public/push-sw.js. generateSW (not injectManifest) owns sw.js
         // outright, so this is the supported way to extend it.
         importScripts: ['push-sw.js'],
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/firestore\.googleapis\.com\/.*/i,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'firebase-cache',
-              networkTimeoutSeconds: 10,
-            },
-          },
-        ],
       },
     }),
   ],
