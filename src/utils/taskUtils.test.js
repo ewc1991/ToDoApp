@@ -219,6 +219,14 @@ describe('movesWithBlock', () => {
 })
 
 describe('asOfToday', () => {
+  it('picks up a block that synced after its day was already done', () => {
+    const late = { id: 'b', date: '2026-03-08', completed: false }
+    const run = (blocks, lastBlockCarryDate) =>
+      asOfToday({ tasks: [], templates: [], blocks, todayStr: '2026-03-10', lastBlockCarryDate }).blocks[0].date
+    expect(run([late], '2026-03-09')).toBe('2026-03-10')
+    expect(run([late], '2026-03-10')).toBe('2026-03-10')
+    expect(run([{ ...late, date: '2026-02-01' }], '2026-03-09')).toBe('2026-02-01')
+  })
   it('counts blocks left from yesterday as today\'s, so reminders cover them', () => {
     const block = { id: 'b', date: '2026-03-09', completed: false }
     const { blocks } = asOfToday({ tasks: [], templates: [], blocks: [block], todayStr: '2026-03-10', lastBlockCarryDate: null })

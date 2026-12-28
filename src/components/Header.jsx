@@ -4,7 +4,9 @@ import ConfirmDialog from './Popups/ConfirmDialog.jsx'
 import { useApp } from '../store/AppContext.jsx'
 import { useAuth } from '../store/AuthContext.jsx'
 import { db } from '../firebase'
-import { hardRefresh, REFRESH_OFFLINE, shouldResubscribe, clearResubscribe } from '../utils/hardRefresh.js'
+import { hardRefresh, REFRESH_OFFLINE, wantsPush, rememberPush, forgetPush } from '../utils/hardRefresh.js'
+import { today } from '../utils/dateUtils.js'
+import { unsaved } from '../utils/unsaved.js'
 import { pushSupported, subscribeToPush, unsubscribeFromPush, subscriptionDocId } from '../utils/push.js'
 
 const TABS = [
@@ -39,6 +41,7 @@ function formatClock(date) {
 async function savePushSubscription(uid) {
   const subscription = await subscribeToPush()
   if (!subscription) return false
+  rememberPush()
   await setDoc(
     doc(db, 'users', uid, 'pushSubscriptions', subscriptionDocId(subscription.endpoint)),
     { ...subscription, createdAt: new Date().toISOString() }
@@ -49,7 +52,7 @@ async function savePushSubscription(uid) {
 // Stops notifications and clears the icon badge on this device. Never blocks
 // signing out: offline, the delete would otherwise wait for a connection.
 async function silenceDevice(uid) {
-  clearResubscribe()
+  forgetPush()
   try {
     navigator.clearAppBadge?.()?.catch?.(() => {})
     await unsubscribeFromPush(endpoint => Promise.race([
@@ -112,16 +115,24 @@ export default function Header() {
     navigator.serviceWorker.ready
       .then(reg => reg.pushManager.getSubscription())
       .then(async sub => {
-        // Refresh App cancelled it; put it back without being asked again.
-        if (!sub && uid && shouldResubscribe() && Notification.permission === 'granted') {
-          setPushSubscribed(await savePushSubscription(uid))
-          clearResubscribe()
-          return
-        }
         setPushSubscribed(!!sub)
+        // Saved again on every launch, because either end can lose it: Refresh
+        // App or the browser cancels it, and the server drops one that failed.
+        if (uid && (sub || wantsPush()) && Notification.permission === 'granted') {
+          if (await savePushSubscription(uid)) setPushSubscribed(true)
+        }
       })
       .catch(() => {})
   }, [uid])
+
+  // A reminder was tapped while the app was open (see public/push-sw.js).
+  useEffect(() => {
+    const onMessage = (e) => {
+      if (e.data?.type === 'open-today' && !unsaved()) dispatch({ type: 'NAVIGATE_DATE', dateStr: today() })
+    }
+    navigator.serviceWorker?.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker?.removeEventListener('message', onMessage)
+  }, [dispatch])
 
   const canEnableNotifications =
     notifPerm !== 'denied' && !pushSubscribed && ('setAppBadge' in navigator || pushSupported())

@@ -191,7 +191,8 @@ export default function WeekPlanner({ date }) {
         </div>
       </div>
 
-      <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+      {/* No sideways auto-scroll: a dragged block widens the page it scrolls, without end. */}
+      <DndContext sensors={sensors} onDragEnd={handleDragEnd} autoScroll={{ threshold: { x: 0, y: 0.2 } }}>
         <div className="week-scroll" ref={scrollRef}>
           <div className="week-sticky">
             <div className="week-row">

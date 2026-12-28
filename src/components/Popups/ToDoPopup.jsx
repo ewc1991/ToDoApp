@@ -68,12 +68,12 @@ export default function ToDoPopup({ taskId, date, onClose }) {
       }
     >
       <div className="form-group" onKeyDown={handleKey}>
-        <label className="form-label">Title</label>
-        <input ref={titleRef} className="form-input" placeholder="Task title" value={title} onChange={e => setTitle(e.target.value)} />
+        <label className="form-label" htmlFor="task-title">Title</label>
+        <input id="task-title" ref={titleRef} className="form-input" placeholder="Task title" value={title} onChange={e => setTitle(e.target.value)} />
       </div>
       <div className="form-group">
-        <label className="form-label">Notes</label>
-        <textarea className="form-input" placeholder="Optional notes…" value={notes} onChange={e => setNotes(e.target.value)} rows={3} />
+        <label className="form-label" htmlFor="task-notes">Notes</label>
+        <textarea id="task-notes" className="form-input" placeholder="Optional notes…" value={notes} onChange={e => setNotes(e.target.value)} rows={3} />
       </div>
       <div className="form-group">
         <label className="form-label">Priority</label>
@@ -93,8 +93,8 @@ export default function ToDoPopup({ taskId, date, onClose }) {
         </div>
       </div>
       <div className="form-group">
-        <label className="form-label">Date <span style={{ fontWeight: 400, color: 'var(--text-4)' }}>(optional)</span></label>
-        <input type="date" className="form-input" value={assignedDate} onChange={e => setAssignedDate(e.target.value)} />
+        <label className="form-label" htmlFor="task-date">Date <span style={{ fontWeight: 400, color: 'var(--text-4)' }}>(optional)</span></label>
+        <input id="task-date" type="date" className="form-input" value={assignedDate} onChange={e => setAssignedDate(e.target.value)} />
       </div>
     </Modal>
     {confirming && (

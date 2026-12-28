@@ -127,8 +127,8 @@ export default function SchedulerPopup({ date, blockId, prefill, onClose }) {
       }
     >
       <div className="form-group" onKeyDown={handleKey}>
-        <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span>Title</span>
+        <div className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <label htmlFor="block-title">Title</label>
           <button
             className={`dictate-btn${recording ? ' recording' : ''}`}
             onClick={handleDictate}
@@ -139,15 +139,15 @@ export default function SchedulerPopup({ date, blockId, prefill, onClose }) {
             <MicIcon size={13} />
             {recording ? 'Stop' : 'Dictate'}
           </button>
-        </label>
-        <input ref={titleRef} className="form-input" placeholder="Task title" value={title} onChange={e => setTitle(e.target.value)} />
+        </div>
+        <input id="block-title" ref={titleRef} className="form-input" placeholder="Task title" value={title} onChange={e => setTitle(e.target.value)} />
         {recording && <span className="dictate-hint">● Listening… speak the block name</span>}
         {speechError && <span className="dictate-error">{speechError}</span>}
       </div>
       {existing && (
         <div className="form-group">
-          <label className="form-label">Date</label>
-          <input type="date" className="form-input" value={blockDate} onChange={e => setBlockDate(e.target.value)} />
+          <label className="form-label" htmlFor="block-date">Date</label>
+          <input id="block-date" type="date" className="form-input" value={blockDate} onChange={e => setBlockDate(e.target.value)} />
         </div>
       )}
       <div className="form-group">
@@ -170,12 +170,12 @@ export default function SchedulerPopup({ date, blockId, prefill, onClose }) {
       {!allDay && (
         <div className="form-row">
           <div className="form-group">
-            <label className="form-label">Start Time</label>
-            <input type="time" className="form-input" value={startTime} onChange={e => handleStartChange(e.target.value)} />
+            <label className="form-label" htmlFor="block-start-time">Start Time</label>
+            <input id="block-start-time" type="time" className="form-input" value={startTime} onChange={e => handleStartChange(e.target.value)} />
           </div>
           <div className="form-group">
-            <label className="form-label">End Time</label>
-            <input type="time" className="form-input" value={endTime} onChange={e => setEndTime(e.target.value)} />
+            <label className="form-label" htmlFor="block-end-time">End Time</label>
+            <input id="block-end-time" type="time" className="form-input" value={endTime} onChange={e => setEndTime(e.target.value)} />
             {!timeValid && startTime && endTime && (
               <span style={{ fontSize: 16, color: 'var(--red)' }}>End must be after start</span>
             )}
@@ -183,8 +183,8 @@ export default function SchedulerPopup({ date, blockId, prefill, onClose }) {
         </div>
       )}
       <div className="form-group">
-        <label className="form-label">Notes</label>
-        <textarea className="form-input" placeholder="Optional notes…" value={notes} onChange={e => setNotes(e.target.value)} rows={3} />
+        <label className="form-label" htmlFor="block-notes">Notes</label>
+        <textarea id="block-notes" className="form-input" placeholder="Optional notes…" value={notes} onChange={e => setNotes(e.target.value)} rows={3} />
       </div>
     </Modal>
     {confirming && (

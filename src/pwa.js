@@ -1,4 +1,5 @@
 import { registerSW } from 'virtual:pwa-register'
+import { unsaved } from './utils/unsaved.js'
 
 // The installed app runs from the service worker's offline copy. On its own it
 // fetched a new version in the background but kept showing the old one until
@@ -14,12 +15,6 @@ const typing = () => {
   const el = document.activeElement
   return Boolean(el && (el.matches('input, textarea, select') || el.isContentEditable))
 }
-
-// Text that exists only on screen, focused or not, or a running dictation.
-const unsaved = () =>
-  Boolean(document.querySelector('.modal-backdrop, .recording')) ||
-  [...document.querySelectorAll('textarea, input')].some(el =>
-    !['checkbox', 'radio', 'button', 'submit'].includes(el.type) && el.value.trim() !== '')
 
 const reloadWhenSafe = () => {
   const attempt = () => {
@@ -37,9 +32,18 @@ export function registerUpdates() {
   // Left by older versions, which saved every sync response here for good.
   // Firestore keeps its own offline copy.
   if ('caches' in window) caches.delete('firebase-cache').catch(() => {})
+  // The browser's own signal that a new version has taken over. The library's
+  // (onNeedReload) goes quiet for good after one failed download. The very first
+  // install also takes over, but there is no older page to replace then.
+  let replacing = Boolean(navigator.serviceWorker?.controller)
+  let waiting = false
+  navigator.serviceWorker?.addEventListener('controllerchange', () => {
+    if (replacing && !waiting) { waiting = true; reloadWhenSafe() }
+    replacing = true
+  })
   registerSW({
     immediate: true,
-    onNeedReload: reloadWhenSafe,
+    onNeedReload: () => {},
     onRegisteredSW(_url, registration) {
       if (!registration) return
       document.addEventListener('visibilitychange', () => {

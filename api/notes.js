@@ -192,7 +192,13 @@ export default async function handler(req, res) {
     return res.status(429).json({ error: `At most ${MAX_WRITES} notes per minute.` });
   }
 
-  const extracted = await extractBody(req);
+  let extracted;
+  try {
+    extracted = await extractBody(req);
+  } catch {
+    // Vercel parses the body on access, and throws on malformed JSON.
+    return res.status(400).json({ error: 'Invalid JSON' });
+  }
   if (extracted === TOO_BIG) {
     return res.status(413).json({ error: `Note body exceeds ${MAX_BODY} characters` });
   }

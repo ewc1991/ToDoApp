@@ -7,7 +7,7 @@ export function noteToTask(body) {
   if (!text) return null;
   const firstLine = text.split('\n')[0].trim();
   const title = firstLine.length > TITLE_MAX
-    ? `${firstLine.slice(0, TITLE_MAX - 1).trimEnd()}…`
+    ? `${firstLine.slice(0, TITLE_MAX - 1).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…` // never half an emoji
     : firstLine;
   // Keep the remainder (and the untruncated first line) in the task's notes.
   const notes = text === title ? '' : text;

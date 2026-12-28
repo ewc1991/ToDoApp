@@ -1,13 +1,14 @@
 // POST /api/mcp — lets Claude read and change the planner (see MCP.md).
 //
 // A remote MCP server over Streamable HTTP. Stateless: serverless instances
-// share no memory, so each request gets its own server and plain JSON back.
+// share no memory, so each request gets its own server. Claude opens with the
+// 2026-07-28 protocol and other clients may use an older one; both are served.
 // Delete tools take one id at a time; there is deliberately no bulk delete.
 //
 // Env (alongside FIREBASE_SERVICE_ACCOUNT and NOTES_USER_UID):
 //   MCP_SECRET  shared secret, sent by Claude as a bearer token
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
+import { toNodeHandler } from '@modelcontextprotocol/node';
 import { z } from 'zod';
 import { userDoc, secretMatches } from './_firebase.js';
 import { TIME_ZONE } from './_time.js';
@@ -33,7 +34,7 @@ const TOOLS = [
     'Show the planner for one or more days: time blocks, all-day items and tasks due. Also returns today\'s date. Unfinished items from earlier days appear under today. Titles in recurring_not_created_yet have no id and cannot be changed until the app is opened on that day.',
     { start_date: date.optional().describe('First day, YYYY-MM-DD. Defaults to today.'), days: z.number().int().min(1).max(31).optional() }],
   ['list_tasks', planner.listTasks, READ,
-    'List or search to-do tasks and get their ids. Defaults to open tasks of any date. "today" leaves out unfinished tasks from earlier days, which are "overdue" here; to see everything on today, use get_schedule.',
+    'List or search to-do tasks and get their ids. Defaults to open tasks of any date. "today" leaves out unfinished tasks from earlier days, which are "overdue" here; to see everything on today, use get_schedule. Daily items missed on earlier days are left out.',
     {
       status: z.enum(['open', 'completed', 'all']).optional(),
       when: z.enum(['any', 'today', 'overdue', 'upcoming', 'no_date']).optional(),
@@ -83,11 +84,14 @@ const TOOLS = [
 
 export function buildServer(getUser = userDoc) {
   const server = new McpServer({ name: 'planner', title: 'Planner', version: '1.0.0' }, {
+    // The tools never change while running, and a client told they might would
+    // hold a connection open to hear about it.
+    capabilities: { tools: { listChanged: false } },
     instructions: `The user's personal daily planner: tasks, calendar blocks and notes. All dates and times are in ${TIME_ZONE}. Call get_schedule to learn today's date before working out words like "tomorrow". Deleting cannot be undone: delete only what the user asked to delete, and if more than one item could match, ask which one first.`,
   });
   for (const [name, run, hints, description, inputSchema, extraHints] of TOOLS) {
     const annotations = { ...hints, ...extraHints };
-    server.registerTool(name, { description, inputSchema, annotations }, async (args) => {
+    server.registerTool(name, { description, inputSchema: z.object(inputSchema), annotations }, async (args) => {
       try {
         const result = await run(getUser(), args);
         return { content: [{ type: 'text', text: JSON.stringify(result) }] };
@@ -108,6 +112,9 @@ const rpcError = (res, status, code, message) =>
   res.status(status).json({ jsonrpc: '2.0', error: { code, message }, id: null });
 
 export function createHandler(getUser = userDoc) {
+  const serve = toNodeHandler(createMcpHandler(() => buildServer(getUser), {
+    onerror: (err) => console.error('MCP request rejected:', err.message),
+  }));
   return async function handler(req, res) {
     const auth = req.headers.authorization || '';
     const given = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
@@ -129,14 +136,8 @@ export function createHandler(getUser = userDoc) {
       return rpcError(res, 400, -32700, 'Invalid JSON');
     }
 
-    const server = buildServer(getUser);
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined, enableJsonResponse: true,
-    });
-    res.on('close', () => { transport.close(); server.close(); });
     try {
-      await server.connect(transport);
-      await transport.handleRequest(req, res, body);
+      await serve(req, res, body);
     } catch (err) {
       console.error('MCP request failed:', err);
       if (!res.headersSent) rpcError(res, 500, -32603, 'Internal error');

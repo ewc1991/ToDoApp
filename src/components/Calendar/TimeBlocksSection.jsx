@@ -65,7 +65,7 @@ export function ScheduledBlock({ block, startOffset, onEdit, onMenu, flagged }) 
   const duration = Math.max(endMin - startMin, 15)
 
   const top    = ((startMin - startOffset) / 60) * HOUR_HEIGHT
-  const height = Math.max((duration / 60) * HOUR_HEIGHT, 22)
+  const height = (duration / 60) * HOUR_HEIGHT // 16px at the least, for 15 minutes
   const GUTTER = 2
   const style  = {
     position: 'absolute',
@@ -80,6 +80,7 @@ export function ScheduledBlock({ block, startOffset, onEdit, onMenu, flagged }) 
   }
 
   const isShort = height < 40
+  const isTiny = height < 22
 
   const handleResizePointerDown = (e) => {
     e.stopPropagation()
@@ -137,7 +138,7 @@ export function ScheduledBlock({ block, startOffset, onEdit, onMenu, flagged }) 
   return (
     <div
       ref={setNodeRef}
-      className={`sched-block${block.completed ? ' completed' : ''}`}
+      className={`sched-block${block.completed ? ' completed' : ''}${isTiny ? ' tiny' : ''}`}
       style={style}
       onClick={e => { e.stopPropagation(); onEdit(block.id) }}
       onContextMenu={e => onMenu(e, block.id)}
@@ -240,7 +241,7 @@ export default function TimeBlocksSection({ date }) {
   const visibleSlots = ALL_SLOTS.filter(m => m >= displayStartMinutes && m <= displayEndMinutes)
 
   const nowTop     = ((nowMinutes - displayStartMinutes) / 60) * HOUR_HEIGHT
-  const nowVisible = nowMinutes >= displayStartMinutes && nowMinutes <= displayEndMinutes
+  const nowVisible = isToday && nowMinutes >= displayStartMinutes && nowMinutes <= displayEndMinutes
 
   useEffect(() => {
     if (showWholeDay) {

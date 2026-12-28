@@ -12,14 +12,14 @@
 import webpush from 'web-push';
 import { userDoc, secretMatches } from './_firebase.js';
 import { dateInZone } from './_time.js';
-import { asOfToday } from '../src/utils/taskUtils.js';
+import { asOfToday, carryFrom } from '../src/utils/taskUtils.js';
 import {
   minutesNowInZone, activeIncompleteBlocks, upcomingIncompleteBlocks, pushPayloadFor, LOOKAHEAD_MINUTES,
 } from './_push.js';
 
 // A reminder is only worth delivering until the next run. Without this a phone
 // that was off gets every one it missed, up to four weeks later.
-const PUSH_OPTIONS = { TTL: 30 * 60, topic: 'planner-due' };
+const PUSH_OPTIONS = { TTL: 30 * 60, topic: 'planner-due', timeout: 8000 };
 
 export default async function handler(req, res) {
   const presented = (req.headers.authorization || '').replace(/^Bearer /, '').trim();
@@ -40,17 +40,20 @@ export default async function handler(req, res) {
     const dateStr = dateInZone(now);
     const nowMinutes = minutesNowInZone(now);
 
-    const [blocksSnap, subsSnap, settings] = await Promise.all([
-      user.collection('scheduledBlocks').get(),
+    // Only blocks that can matter now. This runs 48 times a day, and reading
+    // every block ever made would use up Firestore's free daily reads.
+    const settings = await user.collection('settings').doc('data').get();
+    const lastBlockCarryDate = settings.exists ? settings.data().lastBlockCarryDate : null;
+    const from = [carryFrom(lastBlockCarryDate, dateStr), dateStr].sort()[0];
+    const [blocksSnap, subsSnap] = await Promise.all([
+      user.collection('scheduledBlocks').where('date', '>=', from).get(),
       user.collection('pushSubscriptions').get(),
-      user.collection('settings').doc('data').get(),
     ]);
 
     // Unfinished blocks from earlier days count as today's, even before the app
     // has been opened and has moved them.
     const { blocks } = asOfToday({
-      tasks: [], templates: [], blocks: blocksSnap.docs.map(d => d.data()), todayStr: dateStr,
-      lastBlockCarryDate: settings.exists ? settings.data().lastBlockCarryDate : null,
+      tasks: [], templates: [], blocks: blocksSnap.docs.map(d => d.data()), todayStr: dateStr, lastBlockCarryDate,
     });
     const due = activeIncompleteBlocks(blocks, dateStr, nowMinutes);
     const upcoming = upcomingIncompleteBlocks(blocks, dateStr, nowMinutes);
@@ -77,6 +80,7 @@ export default async function handler(req, res) {
 
     const payload = JSON.stringify(pushPayloadFor(due, upcoming));
     let sent = 0;
+    let failed = 0;
     await Promise.all(subsSnap.docs.map(async (docSnap) => {
       try {
         await webpush.sendNotification(docSnap.data(), payload, PUSH_OPTIONS);
@@ -87,12 +91,15 @@ export default async function handler(req, res) {
         if (err.statusCode === 404 || err.statusCode === 410) {
           await docSnap.ref.delete().catch(() => {});
         } else {
+          failed++;
           console.error('Push failed:', err);
         }
       }
     }));
 
-    return res.status(200).json({ ok: true, sent, due: due.length, upcoming: upcoming.length });
+    // Nothing got through: say so, so it shows in the scheduler's history.
+    const ok = sent > 0 || !failed;
+    return res.status(ok ? 200 : 502).json({ ok, sent, failed, due: due.length, upcoming: upcoming.length });
   } catch (err) {
     console.error('push-due failed:', err);
     return res.status(500).json({ error: 'Failed to send push' });

@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, beforeAll, afterAll, vi } from 'vitest'
 import { createServer } from 'node:http'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { createHandler } from './mcp.js'
 import * as planner from './_planner.js'
 
@@ -336,7 +335,8 @@ describe('planner operations', () => {
   })
 })
 
-describe('MCP endpoint, through a real client', () => {
+// 'auto' opens with the 2026-07-28 protocol, as Claude does; 'legacy' is the older one.
+describe.each(['auto', 'legacy'])('MCP endpoint, through a real client (%s)', (mode) => {
   const SECRET = 'test-secret'
   let http, url, user
 
@@ -364,7 +364,7 @@ describe('MCP endpoint, through a real client', () => {
   beforeEach(() => { user = fakeUser({ tasks: { a: task('a') } }) })
 
   const withClient = async (fn) => {
-    const client = new Client({ name: 'test', version: '1' })
+    const client = new Client({ name: 'test', version: '1' }, { versionNegotiation: { mode } })
     await client.connect(new StreamableHTTPClientTransport(new URL(url), {
       requestInit: { headers: { Authorization: `Bearer ${SECRET}` } },
     }))
@@ -387,7 +387,11 @@ describe('MCP endpoint, through a real client', () => {
   })
 
   it('offers the tools, with every delete marked destructive', async () => {
-    const { tools } = await withClient(c => c.listTools())
+    const { tools } = await withClient(c => {
+      // Served as asked, not turned away and left to fall back.
+      expect(c.getProtocolEra()).toBe(mode === 'auto' ? 'modern' : 'legacy')
+      return c.listTools()
+    })
     expect(tools).toHaveLength(15)
     const deletes = tools.filter(t => t.name.startsWith('delete_'))
     expect(deletes).toHaveLength(3)

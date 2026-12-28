@@ -17,7 +17,8 @@ const SMALL_WORDS = new Set([
 ]);
 
 // Links, email addresses, file names and paths are left exactly as typed.
-const LEAVE_ALONE = /[@/\\]|\.[a-z]/i;
+// So are passwords and codes: letters and digits run together ("k7x2-mq9p").
+const LEAVE_ALONE = /[@/\\]|\.[a-z]|\p{L}\p{N}|\p{N}\p{L}/iu;
 
 // After one of these the next word starts a new phrase, so it is capitalised
 // even when it is a small word: "Trip: the Plan" → "Trip: The Plan".

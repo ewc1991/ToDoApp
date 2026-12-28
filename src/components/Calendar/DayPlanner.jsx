@@ -15,6 +15,8 @@ import AllDaySection from './AllDaySection.jsx'
 import PlannerViewToggle from './PlannerViewToggle.jsx'
 import SchedulerPopup from '../Popups/SchedulerPopup.jsx'
 
+const DROP_AREAS = new Set(['all-day-droppable', 'time-blocks-droppable', 'unscheduled-droppable'])
+
 // Custom collision: prefer time-blocks droppable when pointer is within it
 function customCollision(args) {
   const ptrIntersections = pointerWithin(args)
@@ -26,8 +28,16 @@ function customCollision(args) {
   if (ptrIntersections.some(({ id }) => id === 'time-blocks-droppable')) {
     return [{ id: 'time-blocks-droppable' }]
   }
-  return closestCenter(args)
+  if (!args.pointerCoordinates) return closestCenter(args) // keyboard drag
+  // Over the list, the nearest row; anywhere else is a miss and does nothing.
+  if (!ptrIntersections.some(({ id }) => id === 'unscheduled-droppable')) return []
+  return closestCenter({
+    ...args, droppableContainers: args.droppableContainers.filter(c => !DROP_AREAS.has(c.id)),
+  })
 }
+
+// Sideways, a dragged block widens the page it is scrolling, without end.
+const AUTO_SCROLL = { threshold: { x: 0, y: 0.2 } }
 
 export default function DayPlanner({ date }) {
   const { state, dispatch } = useApp()
@@ -211,6 +221,7 @@ export default function DayPlanner({ date }) {
       <DndContext
         sensors={sensors}
         collisionDetection={customCollision}
+        autoScroll={AUTO_SCROLL}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
         onDragCancel={() => setActiveTask(null)}

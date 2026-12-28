@@ -8,7 +8,7 @@ import { newTask, newBlock, newNote, withTitleCase, ts } from '../src/utils/reco
 import { toTitleCase, titleCaseNote } from '../src/utils/titleCase.js';
 import { addDays, getDayOfWeek, DAY_NAMES_LONG } from '../src/utils/dateUtils.js';
 import { timeToMinutes, endAfter, isAllDay, blockEndMinutes } from '../src/utils/timeUtils.js';
-import { asOfToday, tasksToRoll, blocksToCarry, movesWithBlock } from '../src/utils/taskUtils.js';
+import { asOfToday, tasksToRoll, blocksToCarry, carryFrom, movesWithBlock } from '../src/utils/taskUtils.js';
 import { templatesNeedingInstance } from '../src/utils/recurringUtils.js';
 import { dateInZone } from './_time.js';
 
@@ -31,7 +31,7 @@ async function mustGet(user, name, id, label) {
 async function effectiveDates(user, now) {
   const today = dateInZone(now);
   const settings = await user.collection('settings').doc('data').get();
-  const from = (settings.exists && settings.data().lastBlockCarryDate) || addDays(today, -1);
+  const from = carryFrom(settings.exists ? settings.data().lastBlockCarryDate : null, today);
   return (block) => (blocksToCarry([block], today, from).length ? today : block.date);
 }
 
@@ -103,7 +103,13 @@ export async function getSchedule(user, { start_date, days = 1 } = {}, now = new
 export async function listTasks(user, { status = 'open', when = 'any', query, limit = 50 } = {}, now = new Date()) {
   const today = dateInZone(now);
   const q = query?.trim().toLowerCase();
-  const matches = (await all(user, 'tasks'))
+  const [tasks, templates] = await Promise.all([all(user, 'tasks'), all(user, 'recurringTemplates')]);
+  // A daily item missed on an earlier day is over: the app never moves it to
+  // today or lists it as to do. Listed here, two weeks of them bury real tasks.
+  const rolls = new Set(tasksToRoll(tasks, templates, today).map(t => t.id));
+  const missed = (t) => t.recurringTemplateId && !t.completed && t.assignedDate < today && !rolls.has(t.id);
+  const matches = tasks
+    .filter(t => !missed(t))
     .filter(t => status === 'all' || Boolean(t.completed) === (status === 'completed'))
     .filter(t => {
       if (when === 'no_date') return !t.assignedDate;

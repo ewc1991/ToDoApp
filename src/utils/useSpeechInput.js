@@ -7,7 +7,10 @@ const SR = typeof window !== 'undefined'
 export const speechSupported = !!SR;
 
 // Append dictated text to whatever is already in the field.
-export const appendTranscript = (prev, text) => (prev ? `${prev} ${text}` : text);
+export const appendTranscript = (prev, text) => {
+  const words = text.trim();
+  return !words || !prev || /\s$/.test(prev) ? prev + words : `${prev} ${words}`;
+};
 
 // The last phrase arrives a moment after stop(). Give up waiting after this.
 const STOP_WAIT_MS = 1500;
@@ -56,7 +59,10 @@ export function useSpeechInput(onTranscript, onFinish) {
   const start = useCallback(function begin() {
     const recognition = new SR();
     recognition.continuous = true;
-    recognition.interimResults = false;
+    // Unfinished words are kept only as a fallback, for a session that ends (the
+    // wait ran out, the phone locked) before their final version arrives.
+    recognition.interimResults = true;
+    let unfinished = '';
     recognition.lang = 'en-US';
     // Events from a session that has been replaced are ignored throughout.
     const current = () => recognitionRef.current === recognition;
@@ -64,17 +70,17 @@ export function useSpeechInput(onTranscript, onFinish) {
       if (!current()) return;
       clearTimeout(stopTimer.current);
       recognitionRef.current = null;
+      if (unfinished) onTranscriptRef.current?.(unfinished);
       setStatus('idle');
       setFinished(n => n + 1);
       if (restartRef.current) { restartRef.current = false; begin(); }
     };
     recognition.onresult = (e) => {
       if (!current()) return;
-      const transcript = Array.from(e.results)
-        .slice(e.resultIndex)
-        .filter(r => r.isFinal)
-        .map(r => r[0].transcript)
-        .join(' ');
+      const results = Array.from(e.results);
+      const words = (list) => list.map(r => r[0].transcript.trim()).filter(Boolean).join(' ');
+      unfinished = words(results.filter(r => !r.isFinal));
+      const transcript = words(results.slice(e.resultIndex).filter(r => r.isFinal));
       if (transcript) onTranscriptRef.current?.(transcript);
     };
     recognition.onend = end;

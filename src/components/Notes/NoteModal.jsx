@@ -131,9 +131,12 @@ export default function NoteModal({ noteId, onClose }) {
       footer={
         <>
           {!gone && <button className="btn btn-danger" onClick={() => setConfirming(true)}>Delete</button>}
-          <button className="btn btn-convert" onClick={handleConvert} title="Create a To Do from this note">
-            → To Do
-          </button>
+          {/* With a date picked, the main button does this and keeps the date. */}
+          {!date && (
+            <button className="btn btn-convert" onClick={handleConvert} title="Create a To Do from this note">
+              → To Do
+            </button>
+          )}
           <div style={{ flex: 1 }} />
           <button className="btn btn-secondary" onClick={handleCancel}>Cancel</button>
           <button
@@ -147,8 +150,8 @@ export default function NoteModal({ noteId, onClose }) {
       }
     >
       <div className="form-group">
-        <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span>Note</span>
+        <div className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <label htmlFor="note-body">Note</label>
           <button
             className={`note-modal-mic${recording ? ' recording' : ''}`}
             onClick={toggleRecording}
@@ -158,7 +161,7 @@ export default function NoteModal({ noteId, onClose }) {
             <MicIcon size={13} />
             {recording ? 'Stop' : 'Dictate'}
           </button>
-        </label>
+        </div>
         {speechError && <span className="dictate-error">{speechError}</span>}
         {gone && (
           <div className="note-conflict">
@@ -174,6 +177,7 @@ export default function NoteModal({ noteId, onClose }) {
           </div>
         )}
         <textarea
+          id="note-body"
           ref={bodyRef}
           className="form-input"
           value={body}
@@ -219,10 +223,10 @@ export default function NoteModal({ noteId, onClose }) {
         </span>
       </div>
       <div className="form-group">
-        <label className="form-label">
+        <label className="form-label" htmlFor="note-schedule-as-to-do">
           Schedule as To Do <span style={{ fontWeight: 400, color: 'var(--text-4)' }}>(optional)</span>
         </label>
-        <input
+        <input id="note-schedule-as-to-do"
           type="date"
           className="form-input"
           value={date}
@@ -251,15 +255,15 @@ export default function NoteModal({ noteId, onClose }) {
           <>
             <div className="form-row" style={{ marginTop: 8 }}>
               <div className="form-group">
-                <label className="form-label">Start Time</label>
-                <input
+                <label className="form-label" htmlFor="note-start-time">Start Time</label>
+                <input id="note-start-time"
                   type="time" className="form-input" value={startTime}
                   onChange={e => handleStartChange(e.target.value)}
                 />
               </div>
               <div className="form-group">
-                <label className="form-label">End Time</label>
-                <input
+                <label className="form-label" htmlFor="note-end-time">End Time</label>
+                <input id="note-end-time"
                   type="time" className="form-input" value={endTime}
                   onChange={e => setEndTime(e.target.value)}
                 />

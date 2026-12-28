@@ -1,5 +1,7 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import {
+  initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence,
+} from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 
 const firebaseConfig = {
@@ -13,7 +15,23 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+
+// Signing in checks the account online first, and nothing shows until it answers
+// or gives up, which takes 30 seconds on a stalled connection. Giving up sooner
+// keeps the user signed in and shows what is saved on the device.
+const ACCOUNT_CHECK = /accounts:lookup|securetoken\.googleapis\.com/;
+if (typeof window !== 'undefined' && window.fetch && AbortSignal.timeout) {
+  const realFetch = window.fetch.bind(window);
+  window.fetch = (input, init) => (ACCOUNT_CHECK.test(String(input?.url ?? input)) && !init?.signal
+    ? realFetch(input, { ...init, signal: AbortSignal.timeout(8000) })
+    : realFetch(input, init));
+}
+
+// Not getAuth(): that adds the Google pop-up sign-in helper, unused here, and on
+// a phone every launch waits for its script to download.
+export const auth = initializeAuth(app, {
+  persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+});
 
 // Offline persistence: writes survive browser close, no data loss.
 // Multi-tab manager: without it, only the first tab holding the IndexedDB

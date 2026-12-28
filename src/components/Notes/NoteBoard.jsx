@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { useApp } from '../../store/AppContext.jsx'
+import { useAuth } from '../../store/AuthContext.jsx'
+import { draftKey, loadDraft, saveDraft } from '../../utils/noteDraft.js'
 import { shouldIgnoreHotkey } from '../../utils/hotkeys.js'
 import { noteToTask } from '../../utils/noteUtils.js'
 import { useSpeechInput, appendTranscript } from '../../utils/useSpeechInput.js'
@@ -20,8 +22,12 @@ function formatNoteDate(isoStr) {
 // lose this board (a folder deleted elsewhere) while the note is being edited.
 export default function NoteBoard({ notes: shown, projectId = null, emptyText, onOpenNote, children }) {
   const { dispatch } = useApp()
-  const [body, setBody] = useState('')
-  const [date, setDate] = useState('')
+  const { user } = useAuth()
+  const draft = draftKey(user?.uid, projectId)
+  const [{ body: savedBody, date: savedDate }] = useState(() => loadDraft(draft))
+  const [body, setBody] = useState(savedBody)
+  const [date, setDate] = useState(savedDate)
+  useEffect(() => saveDraft(draft, { body, date }), [draft, body, date])
   const [editId, setEditId] = useState(null)
   const [actionId, setActionId] = useState(null)
   const [menu, setMenu] = useState(null) // { id, x, y } of an open right-click menu
@@ -89,6 +95,8 @@ export default function NoteBoard({ notes: shown, projectId = null, emptyText, o
     }
     setBody('')
     setDate('')
+    // Also here: this can run as the page closes, when no effect follows.
+    saveDraft(draft, { body: '', date: '' })
     bodyRef.current?.focus()
   }
 

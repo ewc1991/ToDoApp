@@ -26,7 +26,10 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil((async () => {
     const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
     for (const client of allClients) {
-      if ('focus' in client) return client.focus()
+      if (!('focus' in client)) continue
+      await client.focus().catch(() => {})
+      client.postMessage({ type: 'open-today' }) // see Header.jsx
+      return
     }
     if (self.clients.openWindow) return self.clients.openWindow(targetUrl)
   })())

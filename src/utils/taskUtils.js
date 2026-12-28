@@ -104,7 +104,7 @@ export const tasksToRoll = (tasks, templates, todayStr) => {
 export const asOfToday = ({ tasks, blocks, templates, todayStr, lastBlockCarryDate }) => {
   const rolled = new Set(tasksToRoll(tasks, templates, todayStr).map(t => t.id));
   const carried = new Set(
-    blocksToCarry(blocks, todayStr, lastBlockCarryDate || addDays(todayStr, -1)).map(b => b.id));
+    blocksToCarry(blocks, todayStr, carryFrom(lastBlockCarryDate, todayStr)).map(b => b.id));
   const dated = tasks.map(t => (rolled.has(t.id) ? { ...t, assignedDate: todayStr } : t));
   // Checked after the roll, so a weekly item missed twice lands on today once.
   const linked = new Set(blocks.map(b => b.todoTaskId).filter(Boolean));
@@ -123,10 +123,16 @@ export const movesWithBlock = (task, from, to, tasks) =>
   task.assignedDate === from && !(task.recurringTemplateId && tasks.some(t =>
     t.id !== task.id && t.recurringTemplateId === task.recurringTemplateId && t.assignedDate === to));
 
+// The first day a carry looks at: a week before the last one ran, so days the
+// app was never opened are not skipped, and neither is a block that a device
+// without signal added earlier and only synced after that day was done. With no
+// record yet it is just yesterday, so the first run does not drag in every block
+// ever left unticked.
+const LATE_SYNC_DAYS = 7;
+export const carryFrom = (lastBlockCarryDate, todayStr) =>
+  (lastBlockCarryDate ? addDays(lastBlockCarryDate, -LATE_SYNC_DAYS) : addDays(todayStr, -1));
+
 // Unfinished time blocks and all-day items to carry forward to today, keeping
-// their time slot. `fromDate` is the last day a carry ran: anything left
-// undone from then up to yesterday comes along, so days the app was never
-// opened are not skipped. With no record yet it is just yesterday, so the
-// first run does not drag in every block ever left unticked.
+// their time slot: those from `fromDate` (see carryFrom) up to yesterday.
 export const blocksToCarry = (blocks = [], todayStr, fromDate) =>
   blocks.filter(b => !b.completed && b.date && b.date >= fromDate && b.date < todayStr);

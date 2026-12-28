@@ -30,6 +30,8 @@ describe('toTitleCase', () => {
     expect(toTitleCase('follow-up with sam')).toBe('Follow-Up With Sam');
     expect(toTitleCase("don't forget")).toBe("Don't Forget");
     expect(toTitleCase('gym at 3pm')).toBe('Gym at 3pm');
+    expect(toTitleCase('wifi sunshine42 code k7x2-mq9p-abcd')).toBe('Wifi sunshine42 Code k7x2-mq9p-abcd');
+    expect(toTitleCase('top-10 list')).toBe('Top-10 List');
     expect(toTitleCase('pick up "the parcel"')).toBe('Pick Up "the Parcel"');
     expect(toTitleCase('(optional) water plants')).toBe('(Optional) Water Plants');
   });

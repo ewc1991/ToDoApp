@@ -582,9 +582,10 @@ export function AppProvider({ children }) {
           createdAt: ts(), updatedAt: ts(),
         };
         // Days already opened will not be generated again, so fill in this
-        // template's own instances there. Past days are left as they were.
+        // template's own instances there. Past days are left as they were. Today
+        // is always filled in: offline, another device may have opened it already.
         const base = nextSortIndex(s.tasks);
-        const newTasks = s.generatedDates
+        const newTasks = [...new Set([...s.generatedDates, today()])]
           .filter(d => d >= today() && shouldRecurOnDate(template, d))
           .map((d, i) => newInstance(template, d, base + i));
         enriched = { ...action, template, newTasks };

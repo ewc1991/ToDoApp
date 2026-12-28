@@ -23,10 +23,17 @@ export async function subscribeToPush() {
   if (!publicKey) { console.error('VITE_VAPID_PUBLIC_KEY is not set'); return null }
 
   const registration = await navigator.serviceWorker.ready
-  const existing = await registration.pushManager.getSubscription()
+  const key = urlBase64ToUint8Array(publicKey)
+  let existing = await registration.pushManager.getSubscription()
+  // Made with a different key, it can never be delivered to again.
+  const madeWith = existing?.options?.applicationServerKey
+  if (madeWith && String(new Uint8Array(madeWith)) !== String(key)) {
+    await existing.unsubscribe()
+    existing = null
+  }
   const subscription = existing || await registration.pushManager.subscribe({
     userVisibleOnly: true,
-    applicationServerKey: urlBase64ToUint8Array(publicKey),
+    applicationServerKey: key,
   })
   return subscription.toJSON() // { endpoint, keys: { p256dh, auth } }
 }

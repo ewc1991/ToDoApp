@@ -123,13 +123,13 @@ export default function RecurringPopup({ templateId, onClose }) {
       }
     >
       <div className="form-group" onKeyDown={handleKey}>
-        <label className="form-label">Title</label>
-        <input ref={titleRef} className="form-input" placeholder="Recurring task title"
+        <label className="form-label" htmlFor="recurring-title">Title</label>
+        <input id="recurring-title" ref={titleRef} className="form-input" placeholder="Recurring task title"
           value={title} onChange={e => setTitle(e.target.value)} />
       </div>
       <div className="form-group">
-        <label className="form-label">Notes</label>
-        <textarea className="form-input" placeholder="Optional notes…"
+        <label className="form-label" htmlFor="recurring-notes">Notes</label>
+        <textarea id="recurring-notes" className="form-input" placeholder="Optional notes…"
           value={notes} onChange={e => setNotes(e.target.value)} rows={2} />
       </div>
 
@@ -198,8 +198,8 @@ export default function RecurringPopup({ templateId, onClose }) {
       {/* Day of month number */}
       {showDayOfMonthInput && (
         <div className="form-group">
-          <label className="form-label">Day of Month</label>
-          <input
+          <label className="form-label" htmlFor="recurring-day-of-month">Day of Month</label>
+          <input id="recurring-day-of-month"
             type="number" min={1} max={31} className="form-input"
             value={dayOfMonth}
             onChange={e => setDayOfMonth(e.target.value)}
@@ -250,18 +250,18 @@ export default function RecurringPopup({ templateId, onClose }) {
         </div>
       )}
 
-      <div className="form-row">
+      <div className="form-row form-row-dates">
         <div className="form-group">
-          <label className="form-label">
+          <label className="form-label" htmlFor="recurring-start-date">
             Start Date <span style={{ fontWeight: 400, color: 'var(--text-4)' }}>(opt.)</span>
           </label>
-          <input type="date" className="form-input" value={startDate} onChange={e => setStartDate(e.target.value)} />
+          <input id="recurring-start-date" type="date" className="form-input" value={startDate} onChange={e => setStartDate(e.target.value)} />
         </div>
         <div className="form-group">
-          <label className="form-label">
+          <label className="form-label" htmlFor="recurring-end-date">
             End Date <span style={{ fontWeight: 400, color: 'var(--text-4)' }}>(opt.)</span>
           </label>
-          <input type="date" className="form-input" value={endDate} onChange={e => setEndDate(e.target.value)} />
+          <input id="recurring-end-date" type="date" className="form-input" value={endDate} onChange={e => setEndDate(e.target.value)} />
         </div>
       </div>
     </Modal>

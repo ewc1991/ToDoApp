@@ -228,7 +228,7 @@ export default function UnscheduledSection({ tasks, backlogTasks = [], date, act
           <div className="empty-state">
             <div className="empty-state-icon">☑</div>
             Nothing here yet.<br />
-            Press <strong>N</strong> or tap <strong>+</strong> to add a task,<br />or drag a block from the time area.
+            Press <strong>N</strong> or tap <strong>+</strong> to add a task.
           </div>
         )}
 
