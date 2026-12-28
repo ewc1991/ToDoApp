@@ -1,4 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#0A0C10"/>
-  <path d="M136 268 L222 354 L382 158" stroke="#FF6B00" stroke-width="60" stroke-linecap="butt" stroke-linejoin="miter" fill="none"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="76 76 360 360">
+  <!-- icon-source.svg cropped tighter, to stay legible in a browser tab. -->
+  <rect width="512" height="512" fill="#FF6B00"/>
+  <!-- Notched checkbox with a hard offset shadow -->
+  <path d="M142 142 H398 V340 L340 398 H142 Z" fill="#0A0C10"/>
+  <path d="M124 124 H372 V318 L318 372 H124 Z" fill="#FFFFFF" stroke="#0A0C10" stroke-width="20" stroke-linejoin="miter"/>
+  <!-- Angular checkmark -->
+  <path d="M174 246 L232 304 L330 184" stroke="#0A0C10" stroke-width="46" stroke-linecap="butt" stroke-linejoin="miter" fill="none"/>
 </svg>
