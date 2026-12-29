@@ -805,6 +805,15 @@ a { color: inherit; text-decoration: none; }
 .sched-block.completed .sched-block-title { text-decoration: line-through; color: var(--text-4); }
 .sched-block-flag { color: var(--neon); font-weight: 700; margin-right: 4px; }
 .sched-block.completed .sched-block-flag { color: var(--text-4); }
+/* Solid badge on anything in the planner that has notes. */
+.notes-mark {
+  display: inline-block; width: 13px; height: 13px; margin-right: 5px;
+  vertical-align: -2px; border-radius: var(--r-sm);
+  background: var(--neon); color: var(--ink);
+}
+.notes-mark svg { display: block; width: 100%; height: 100%; }
+.sched-block.tiny .notes-mark { width: 11px; height: 11px; }
+:is(.sched-block, .week-allday-chip, .all-day-item).completed .notes-mark { background: var(--border-strong); color: #fff; }
 .sched-block-notes { font-size: 12px; color: var(--text-3); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
 .sched-block.completed .sched-block-notes { color: var(--text-4); }
 .sched-block-resize-handle {

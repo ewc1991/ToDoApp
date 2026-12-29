@@ -9,6 +9,7 @@ import { isHighPriority } from '../../utils/taskUtils.js'
 import { ScheduledBlock } from './TimeBlocksSection.jsx'
 import PlannerViewToggle from './PlannerViewToggle.jsx'
 import SchedulerPopup from '../Popups/SchedulerPopup.jsx'
+import NotesMark from './NotesMark.jsx'
 import ContextMenu from '../Popups/ContextMenu.jsx'
 import { blockMenuItems } from './blockMenuItems.js'
 
@@ -238,6 +239,7 @@ export default function WeekPlanner({ date }) {
                       </button>
                       <span className="week-allday-title">
                         {flaggedTaskIds.has(item.todoTaskId) && <span className="sched-block-flag">⚑</span>}
+                        <NotesMark notes={item.notes} />
                         {item.title}
                       </span>
                     </div>

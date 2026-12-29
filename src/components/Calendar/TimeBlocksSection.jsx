@@ -3,6 +3,7 @@ import { useApp } from '../../store/AppContext.jsx'
 import { useDroppable, useDraggable } from '@dnd-kit/core'
 import { HOUR_HEIGHT, LAST_MINUTE, layoutBlocks, timeToMinutes, formatSlot, minutesToTime, blockEndMinutes, isAllDay } from '../../utils/timeUtils.js'
 import SchedulerPopup from '../Popups/SchedulerPopup.jsx'
+import NotesMark from './NotesMark.jsx'
 import ContextMenu from '../Popups/ContextMenu.jsx'
 import { blockMenuItems } from './blockMenuItems.js'
 import { today as getToday } from '../../utils/dateUtils.js'
@@ -158,6 +159,7 @@ export function ScheduledBlock({ block, startOffset, onEdit, onMenu, flagged }) 
         )}
         <div className="sched-block-title">
           {flagged && <span className="sched-block-flag" title="High priority">⚑</span>}
+          <NotesMark notes={block.notes} />
           {block.title}
         </div>
         <button

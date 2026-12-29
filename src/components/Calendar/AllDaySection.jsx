@@ -4,6 +4,7 @@ import { useApp } from '../../store/AppContext.jsx'
 import { isAllDay } from '../../utils/timeUtils.js'
 import { isHighPriority } from '../../utils/taskUtils.js'
 import SchedulerPopup from '../Popups/SchedulerPopup.jsx'
+import NotesMark from './NotesMark.jsx'
 import ContextMenu from '../Popups/ContextMenu.jsx'
 import { blockMenuItems } from './blockMenuItems.js'
 
@@ -82,6 +83,7 @@ export default function AllDaySection({ date, activeId }) {
                 {flaggedTaskIds.has(item.todoTaskId) && (
                   <span className="sched-block-flag" title="High priority">⚑</span>
                 )}
+                <NotesMark notes={item.notes} />
                 {item.title}
               </span>
               {item.notes && <span className="all-day-notes">{item.notes}</span>}
